@@ -613,6 +613,25 @@ async function startBatchJob(message) {
   return { ok: true, jobId, tabId: tab.id };
 }
 
+async function openResultWindow() {
+  const url = chrome.runtime.getURL(`result.html?t=${Date.now()}`);
+  try {
+    await chrome.windows.create({
+      url,
+      type: 'popup',
+      width: 880,
+      height: 720,
+      focused: true
+    });
+  } catch {
+    try {
+      await chrome.tabs.create({ url, active: true });
+    } catch {
+      // 忽略结果窗口打开失败
+    }
+  }
+}
+
 async function finishBatchJob(message, sender) {
   const active = await getActiveJob();
   const tabId = sender?.tab?.id || active?.tabId;
@@ -630,10 +649,14 @@ async function finishBatchJob(message, sender) {
   });
   await clearActiveJob();
   if (tabId) {
-    setTimeout(() => {
-      chrome.tabs.remove(tabId).catch(() => {});
-    }, 700);
+    try {
+      await chrome.tabs.remove(tabId);
+    } catch {
+      // 标签可能已关闭
+    }
   }
+  await sleep(300);
+  await openResultWindow();
 }
 
 async function getJobStateForPopup() {
@@ -673,9 +696,28 @@ async function getJobStateForPopup() {
   };
 }
 
-async function downloadLastReport() {
+async function downloadLastReport(format = 'csv') {
   const last = await readLocal(LAST_REPORT_KEY, null);
-  if (!last?.csv) return { ok: false, error: '暂无可下载的历史报告' };
+  if (!last) return { ok: false, error: '暂无可下载的历史报告' };
+  if (format === 'json') {
+    const content =
+      last.json ||
+      JSON.stringify(
+        {
+          generatedAt: new Date(last.savedAt || Date.now()).toISOString(),
+          abortReason: last.abortReason || '',
+          summary: last.summary || {},
+          rows: last.rows || []
+        },
+        null,
+        2
+      );
+    const path = `${REPORT_DIR}/report_${timeCode()}.json`;
+    const downloadId = await downloadFile(textToDataUrl(content, 'application/json;charset=utf-8'), path);
+    await waitDownloadComplete(downloadId, 3000);
+    return { ok: true, path };
+  }
+  if (!last.csv) return { ok: false, error: '暂无可下载的历史报告' };
   const path = `${REPORT_DIR}/report_${timeCode()}.csv`;
   const downloadId = await downloadFile(textToDataUrl(last.csv, 'text/csv;charset=utf-8'), path);
   await waitDownloadComplete(downloadId, 3000);
@@ -737,7 +779,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   } else if (type === 'BATCH_DONE') {
     task = finishBatchJob(message, sender).then(() => ({ ok: true }));
   } else if (type === 'DOWNLOAD_LAST_REPORT') {
-    task = downloadLastReport();
+    task = downloadLastReport(message.format || 'csv');
   } else if (type === 'SAVE_CAPTCHA_TEMP') {
     task = saveTempCaptcha(message);
   } else if (type === 'FINALIZE_CAPTCHA') {
@@ -749,9 +791,22 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       if (result?.ok) {
         const rows = Array.isArray(message.rows) ? message.rows : [];
         const csv = buildReportCsv(rows);
+        const json = JSON.stringify(
+          {
+            generatedAt: new Date().toISOString(),
+            pageUrl: String(message.url || ''),
+            abortReason: String(message.abortReason || ''),
+            summary: message.summary || {},
+            rows
+          },
+          null,
+          2
+        );
         await chrome.storage.local.set({
           [LAST_REPORT_KEY]: {
             csv,
+            json,
+            rows,
             csvPath: result.csvPath,
             jsonPath: result.jsonPath || '',
             summary: message.summary || {},

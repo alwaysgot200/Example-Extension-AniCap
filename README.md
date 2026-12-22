@@ -8,7 +8,7 @@
 2. 选择「多个 PDF / OFD 文件」或「单个 Excel 文件」；
 3. 点击「开始查验」提交后，弹窗自动关闭并打开税局官网查验标签页；
 4. 扩展在官网标签页中自动完成导入解析 / 填表 / 验证码识别 / 结果判定 / 截图 / 关闭弹窗；
-5. 整批完成后自动关闭官网标签页，并自动下载 CSV + JSON 报告到 `AniCap-captcha/reports/`；
+5. 整批完成后自动关闭官网标签页，自动下载 CSV + JSON 报告到 `AniCap-captcha/reports/`，并**单独弹出一个结果窗口**，展示汇总、逐条验证结果/验证日期时间/验证结论，可再次下载 CSV / JSON 报告；
 6. 再次点击扩展图标可查看最近任务状态，并点击「下载报告」重新下载最近报告。
 
 ## 功能
@@ -64,6 +64,7 @@ node scripts/gen-prod-config.mjs --env-file ../Secrets/ci/AnitCap-deploy.env --o
 ```
 manifest.json          MV3 清单（action.default_popup）
 popup.html/css/js      扩展图标弹窗：选择 PDF/OFD 或 Excel、启动任务、查看进度与下载报告
+result.html/css/js     任务完成后单独弹出的结果窗口：汇总、明细表、截图/错误说明与报告下载
 background.js          配置加载、任务队列/官网标签生命周期、验证码 API 代理、临时保存/归档、截图、报告与模板下载
 content.js             官网页面自动化：导入解析、Excel 解析、填表、验证码、结果判定、截图请求（无悬浮 UI）
 config/dev.json        开发环境配置（入库）

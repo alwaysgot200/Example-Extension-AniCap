@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "增值税发票批量查验助手（AniCap）",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "description": "批量自动化发票查验：支持多个 PDF/OFD 导入查验与 Excel 逐条查验，自动识别验证码、保存错误图片、正确发票整标签截图并生成可下载报告。",
   "icons": {
     "16": "assets/icons/icon16.png",
