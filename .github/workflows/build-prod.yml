@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: build-prod-${{ github.ref }}
@@ -120,3 +120,23 @@ jobs:
           name: AniCap-${{ steps.version.outputs.tag }}-prod
           path: dist/AniCap-${{ steps.version.outputs.tag }}.zip
           retention-days: 7
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: AniCap ${{ github.ref_name }}
+          generate_release_notes: true
+          files: dist/AniCap-${{ steps.version.outputs.tag }}.zip
+          body: |
+            ## AniCap ${{ github.ref_name }}
+
+            增值税发票批量自动化查验扩展（生产环境构建）。
+
+            - 支持多个 PDF/OFD 文件批量导入官网解析并查验
+            - 支持单个 Excel 文件按模板逐行查验
+            - 任务完成后自动弹出独立结果窗口，展示汇总、明细与验证结论
+            - 支持下载 CSV / JSON 报告
+
+            安装：下载并解压 `AniCap-${{ steps.version.outputs.tag }}.zip`，在 Chrome/Edge 扩展页开启开发者模式后「加载已解压的扩展程序」。
