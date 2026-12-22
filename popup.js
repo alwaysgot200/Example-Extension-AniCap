@@ -8,9 +8,6 @@
   const excelListEl = $('excelList');
   const startBtn = $('startBtn');
   const statusBox = $('statusBox');
-  const progressBox = $('progressBox');
-  const reportBar = $('reportBar');
-  const reportText = $('reportText');
   const envInfo = $('envInfo');
 
   let selectedMode = '';
@@ -86,31 +83,7 @@
 
   function renderJobState(res) {
     if (!res?.ok) return;
-    const state = res.state || {};
     jobRunning = Boolean(res.running);
-    if (jobRunning) {
-      progressBox.hidden = false;
-      progressBox.textContent =
-        (state.text || '正在官网标签页自动查验…') + '\n\n可关闭本弹窗，后台会继续运行；完成后自动关闭官网标签并下载报告。';
-      setStatus('');
-    } else {
-      progressBox.hidden = true;
-      if (state.id && (state.status === 'done' || state.status === 'error')) {
-        setStatus(state.text || (state.status === 'done' ? '批量查验完成' : '任务失败'), state.status === 'done' ? 'ok' : 'err');
-      }
-    }
-    const reportPath = state.reportPath || res.lastReport?.csvPath || '';
-    if (reportPath || res.hasLastReport) {
-      reportBar.hidden = false;
-      const summary = state.summary || res.lastReport?.summary || {};
-      const summaryText =
-        summary.total != null
-          ? `（共 ${summary.total} 条：正确 ${summary.correct ?? 0}，不一致 ${summary.mismatch ?? 0}，失败 ${summary.failed ?? 0}）`
-          : '';
-      reportText.textContent = reportPath ? `最近报告：${reportPath}${summaryText}` : `最近报告可下载${summaryText}`;
-    } else {
-      reportBar.hidden = true;
-    }
     renderSelections();
   }
 
@@ -200,16 +173,6 @@
       else setStatus(`下载模板失败：${res?.error || '未知错误'}`, 'err');
     } catch (err) {
       setStatus(`下载模板失败：${err?.message || err}`, 'err');
-    }
-  });
-
-  $('downloadReportBtn').addEventListener('click', async () => {
-    try {
-      const res = await send({ type: 'DOWNLOAD_LAST_REPORT' });
-      if (res?.ok) setStatus(`报告已下载：${res.path}`, 'ok');
-      else setStatus(`下载报告失败：${res?.error || '未知错误'}`, 'err');
-    } catch (err) {
-      setStatus(`下载报告失败：${err?.message || err}`, 'err');
     }
   });
 
