@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>批量自动化发票查验</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="head">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none">
+            <path d="M6 3.5h9.5L19 7v11.2c0 .8-.7 1.5-1.5 1.5H6.5c-.8 0-1.5-.7-1.5-1.5V5c0-.8.7-1.5 1.5-1.5Z" fill="#fff" fill-opacity=".96"/>
+            <path d="M15.5 3.5V7H19" stroke="#1d4ed8" stroke-width="1.4" stroke-linejoin="round"/>
+            <path d="M8 9.5h6M8 12.5h5M8 15.5h3" stroke="#2563eb" stroke-width="1.5" stroke-linecap="round"/>
+            <circle cx="17" cy="17" r="4.6" fill="#22c55e" stroke="#fff" stroke-width="1.6"/>
+            <path d="m14.9 17.1 1.4 1.4 2.6-2.8" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <div class="head-text">
+          <div class="title">批量自动化发票查验</div>
+          <div class="sub" id="envInfo">正在读取环境配置…</div>
+        </div>
+      </header>
+
+      <main class="body">
+        <section class="card">
+          <div class="card-head"><span class="step">1</span><span class="card-title">PDF / OFD 批量导入</span></div>
+          <p class="desc">一次选择多个 PDF/OFD 发票文件（单个 ≤500KB）。提交后自动打开官网标签页，逐个点击「导入」由官网解析并自动识别验证码查验。</p>
+          <div class="row-btns">
+            <input type="file" id="pdfInput" accept=".pdf,.ofd,.PDF,.OFD" multiple hidden />
+            <button class="btn" id="pickPdf" type="button">选择多个 PDF / OFD 文件</button>
+          </div>
+          <div class="file-list" id="pdfList"></div>
+        </section>
+
+        <section class="card">
+          <div class="card-head"><span class="step">2</span><span class="card-title">Excel 批量查验</span></div>
+          <p class="desc">下载模板填写「发票号码 / 开票日期 / 价税合计」，提交后自动打开官网标签页逐行填写并查验。</p>
+          <div class="row-btns">
+            <button class="btn secondary" id="downloadTpl" type="button">下载 Excel 模板</button>
+            <input type="file" id="excelInput" accept=".xlsx,.xls" hidden />
+            <button class="btn" id="pickExcel" type="button">选择 Excel 文件</button>
+          </div>
+          <div class="file-list" id="excelList"></div>
+        </section>
+
+        <div class="actions">
+          <button class="btn primary" id="startBtn" type="button" disabled>开始查验</button>
+        </div>
+
+        <div class="status" id="statusBox" hidden></div>
+        <div class="progress" id="progressBox" hidden></div>
+        <div class="report-bar" id="reportBar" hidden>
+          <span id="reportText"></span>
+          <button class="btn secondary" id="downloadReportBtn" type="button">下载报告</button>
+        </div>
+      </main>
+    </div>
+    <script src="popup.js"></script>
+  </body>
+</html>

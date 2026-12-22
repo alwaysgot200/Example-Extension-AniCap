@@ -18,6 +18,10 @@ const INVOICE_DIR = `${DOWNLOAD_ROOT}/invoices`;
 const REPORT_DIR = `${DOWNLOAD_ROOT}/reports`;
 const TEMPLATE_DIR = `${DOWNLOAD_ROOT}/templates`;
 const PENDING_PREFIX = 'anicapPending:';
+const OFFICIAL_URL = 'https://inv-veri.chinatax.gov.cn/fpcygzfw/national-invoice-check';
+const JOB_STATE_KEY = 'anicapJobState';
+const ACTIVE_JOB_KEY = 'anicapActiveJob';
+const LAST_REPORT_KEY = 'anicapLastReport';
 const CONFIG_CANDIDATES = ['config/prod.json', 'config/dev.json'];
 const DEFAULT_CONFIG = {
   env: 'development',
@@ -442,17 +446,274 @@ async function downloadExcelTemplate() {
   return { ok: true, path, downloadId };
 }
 
-chrome.action?.onClicked?.addListener(async tab => {
-  if (!tab?.id) return;
+function sleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+async function readLocal(key, fallback = null) {
   try {
-    await chrome.tabs.sendMessage(tab.id, { type: 'TOGGLE_PANEL' });
+    const store = await chrome.storage.local.get(key);
+    return store[key] ?? fallback;
   } catch {
-    // 非查验页面或内容脚本未就绪时忽略
+    return fallback;
   }
+}
+
+async function getJobState() {
+  return (await readLocal(JOB_STATE_KEY, null)) || { status: 'idle', text: '', summary: null, report: null };
+}
+
+async function setJobState(state) {
+  await chrome.storage.local.set({ [JOB_STATE_KEY]: state });
+  return state;
+}
+
+async function updateJobState(patch) {
+  const current = await getJobState();
+  return setJobState({ ...current, ...patch });
+}
+
+async function getActiveJob() {
+  try {
+    const store = await chrome.storage.session.get(ACTIVE_JOB_KEY);
+    return store[ACTIVE_JOB_KEY] || null;
+  } catch {
+    return null;
+  }
+}
+
+async function setActiveJob(job) {
+  if (job) await chrome.storage.session.set({ [ACTIVE_JOB_KEY]: job });
+  else await chrome.storage.session.remove(ACTIVE_JOB_KEY);
+}
+
+async function clearActiveJob() {
+  try {
+    await chrome.storage.session.remove(ACTIVE_JOB_KEY);
+  } catch {
+    // 忽略清理异常
+  }
+}
+
+function buildFinalJobText(message) {
+  if (message.fatalError) return `任务失败：${message.fatalError}`;
+  if (message.abortReason) return `已中止：${message.abortReason}`;
+  const summary = message.summary || {};
+  const lines = [
+    `批量查验完成：共 ${summary.total ?? 0} 条，正确 ${summary.correct ?? 0}，不一致 ${summary.mismatch ?? 0}，失败 ${summary.failed ?? 0}`,
+    `已处理 ${summary.processed ?? 0}/${summary.total ?? 0}，验证码尝试 ${summary.captchaAttempts ?? 0} 次`
+  ];
+  if (message.reportPath) lines.push(`报告：${message.reportPath}`);
+  return lines.join('\n');
+}
+
+async function failJob(tabId, errorMessage) {
+  const message = String(errorMessage || '任务失败');
+  await updateJobState({
+    status: 'error',
+    text: message,
+    error: message,
+    finishedAt: new Date().toISOString()
+  });
+  await clearActiveJob();
+  if (tabId) {
+    setTimeout(() => {
+      chrome.tabs.remove(tabId).catch(() => {});
+    }, 500);
+  }
+}
+
+const dispatchingTabs = new Set();
+
+async function dispatchJobToTab(tabId) {
+  if (!tabId || dispatchingTabs.has(tabId)) return;
+  dispatchingTabs.add(tabId);
+  try {
+    const active = await getActiveJob();
+    if (!active || active.tabId !== tabId || active.dispatched) return;
+    await setActiveJob({ ...active, dispatched: true, dispatchedAt: Date.now() });
+    await updateJobState({ text: '官网页面已加载，开始自动查验…' });
+    for (let attempt = 0; attempt < 30; attempt++) {
+      try {
+        const resp = await chrome.tabs.sendMessage(tabId, { type: 'RUN_BATCH', job: active.payload });
+        if (resp?.ok) return;
+        throw new Error(resp?.error || '官网页面未能接受任务');
+      } catch (err) {
+        const msg = err?.message || String(err);
+        if (/Receiving end does not exist|Could not establish connection/i.test(msg) && attempt < 29) {
+          await sleep(500);
+          continue;
+        }
+        await failJob(tabId, `无法启动官网页面自动化：${msg}`);
+        return;
+      }
+    }
+    await failJob(tabId, '官网页面加载超时，未能启动自动化');
+  } finally {
+    dispatchingTabs.delete(tabId);
+  }
+}
+
+async function startBatchJob(message) {
+  const mode = message?.mode;
+  if (mode !== 'pdf' && mode !== 'excel') {
+    return { ok: false, error: '无效的任务类型' };
+  }
+  if (mode === 'pdf' && !(Array.isArray(message.files) && message.files.length)) {
+    return { ok: false, error: '请先选择 PDF/OFD 文件' };
+  }
+  if (mode === 'excel' && !message.file?.b64) {
+    return { ok: false, error: '请先选择 Excel 文件' };
+  }
+  const previous = await getActiveJob();
+  if (previous?.tabId) {
+    let tabExists = false;
+    try {
+      await chrome.tabs.get(previous.tabId);
+      tabExists = true;
+    } catch {
+      tabExists = false;
+    }
+    if (tabExists) {
+      return { ok: false, error: '已有查验任务正在进行，请等待完成或关闭官网标签后重试' };
+    }
+    await clearActiveJob();
+  }
+  const jobId = `anicap-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const startedAt = new Date().toISOString();
+  await setJobState({
+    id: jobId,
+    status: 'running',
+    mode,
+    text: '正在打开官网查验页…',
+    startedAt,
+    finishedAt: '',
+    summary: null,
+    abortReason: '',
+    error: '',
+    report: null
+  });
+  const tab = await chrome.tabs.create({ url: OFFICIAL_URL, active: true });
+  await setActiveJob({
+    id: jobId,
+    tabId: tab.id,
+    mode,
+    dispatched: false,
+    payload: {
+      id: jobId,
+      mode,
+      files: mode === 'pdf' ? message.files : undefined,
+      file: mode === 'excel' ? message.file : undefined
+    }
+  });
+  // 内容脚本 CONTENT_READY 与 tabs.onUpdated 均可触发；这里再兜底一次
+  setTimeout(() => {
+    dispatchJobToTab(tab.id).catch(() => {});
+  }, 900);
+  return { ok: true, jobId, tabId: tab.id };
+}
+
+async function finishBatchJob(message, sender) {
+  const active = await getActiveJob();
+  const tabId = sender?.tab?.id || active?.tabId;
+  const current = await getJobState();
+  const finalText = buildFinalJobText(message);
+  await setJobState({
+    ...current,
+    status: message.fatalError ? 'error' : 'done',
+    text: finalText,
+    summary: message.summary || current.summary || null,
+    abortReason: message.abortReason || '',
+    error: message.fatalError || '',
+    reportPath: message.reportPath || current.reportPath || '',
+    finishedAt: new Date().toISOString()
+  });
+  await clearActiveJob();
+  if (tabId) {
+    setTimeout(() => {
+      chrome.tabs.remove(tabId).catch(() => {});
+    }, 700);
+  }
+}
+
+async function getJobStateForPopup() {
+  let state = await getJobState();
+  const active = await getActiveJob();
+  let running = false;
+  if (active?.tabId) {
+    try {
+      await chrome.tabs.get(active.tabId);
+      running = state.status === 'running';
+    } catch {
+      if (state.status === 'running') {
+        state = await setJobState({
+          ...state,
+          status: 'error',
+          text: '官网标签页已关闭，任务中断',
+          error: '官网标签页已关闭，任务中断',
+          finishedAt: new Date().toISOString()
+        });
+        await clearActiveJob();
+      }
+    }
+  }
+  const lastReport = await readLocal(LAST_REPORT_KEY, null);
+  return {
+    ok: true,
+    state,
+    running,
+    hasLastReport: Boolean(lastReport?.csv),
+    lastReport: lastReport
+      ? {
+          csvPath: lastReport.csvPath || '',
+          savedAt: lastReport.savedAt || 0,
+          summary: lastReport.summary || null
+        }
+      : null
+  };
+}
+
+async function downloadLastReport() {
+  const last = await readLocal(LAST_REPORT_KEY, null);
+  if (!last?.csv) return { ok: false, error: '暂无可下载的历史报告' };
+  const path = `${REPORT_DIR}/report_${timeCode()}.csv`;
+  const downloadId = await downloadFile(textToDataUrl(last.csv, 'text/csv;charset=utf-8'), path);
+  await waitDownloadComplete(downloadId, 3000);
+  return { ok: true, path };
+}
+
+chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+  if (changeInfo.status === 'complete') {
+    dispatchJobToTab(tabId).catch(() => {});
+  }
+});
+
+chrome.tabs.onRemoved.addListener(tabId => {
+  (async () => {
+    const active = await getActiveJob();
+    if (!active || active.tabId !== tabId) return;
+    await clearActiveJob();
+    const state = await getJobState();
+    if (state.status === 'running') {
+      await setJobState({
+        ...state,
+        status: 'error',
+        text: '官网标签页已关闭，任务中断',
+        error: '官网标签页已关闭，任务中断',
+        finishedAt: new Date().toISOString()
+      });
+    }
+  })().catch(() => {});
 });
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   const type = message?.type;
+  if (type === 'CONTENT_READY') {
+    const tabId = sender?.tab?.id;
+    if (tabId) dispatchJobToTab(tabId).catch(() => {});
+    sendResponse({ ok: true });
+    return true;
+  }
   let task;
   if (type === 'SOLVE_TAX_CAPTCHA') {
     task = solveCaptcha(message.image_b64, message.color);
@@ -464,6 +725,19 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       modelCode: config.modelCode,
       solveMode: config.solveMode
     }));
+  } else if (type === 'START_BATCH') {
+    task = startBatchJob(message);
+  } else if (type === 'GET_STATE') {
+    task = getJobStateForPopup();
+  } else if (type === 'BATCH_PROGRESS') {
+    task = updateJobState({
+      text: String(message.text || ''),
+      kind: String(message.kind || '')
+    }).then(() => ({ ok: true }));
+  } else if (type === 'BATCH_DONE') {
+    task = finishBatchJob(message, sender).then(() => ({ ok: true }));
+  } else if (type === 'DOWNLOAD_LAST_REPORT') {
+    task = downloadLastReport();
   } else if (type === 'SAVE_CAPTCHA_TEMP') {
     task = saveTempCaptcha(message);
   } else if (type === 'FINALIZE_CAPTCHA') {
@@ -471,7 +745,33 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   } else if (type === 'CAPTURE_TAB_SCREENSHOT') {
     task = captureTabScreenshot(message, sender);
   } else if (type === 'SAVE_REPORT') {
-    task = saveReport(message);
+    task = saveReport(message).then(async result => {
+      if (result?.ok) {
+        const rows = Array.isArray(message.rows) ? message.rows : [];
+        const csv = buildReportCsv(rows);
+        await chrome.storage.local.set({
+          [LAST_REPORT_KEY]: {
+            csv,
+            csvPath: result.csvPath,
+            jsonPath: result.jsonPath || '',
+            summary: message.summary || {},
+            abortReason: message.abortReason || '',
+            savedAt: Date.now()
+          }
+        });
+        const current = await getJobState();
+        await setJobState({
+          ...current,
+          reportPath: result.csvPath || current.reportPath || '',
+          report: {
+            csvPath: result.csvPath || '',
+            jsonPath: result.jsonPath || '',
+            summary: message.summary || {}
+          }
+        });
+      }
+      return result;
+    });
   } else if (type === 'DOWNLOAD_EXCEL_TEMPLATE') {
     task = downloadExcelTemplate();
   } else {

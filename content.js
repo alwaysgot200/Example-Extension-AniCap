@@ -1,5 +1,5 @@
 /**
- * 增值税发票批量自动化查验助手（AniCap v0.4）
+ * 增值税发票批量自动化查验助手（AniCap v0.6，官网页面自动化执行端，无悬浮 UI）
  *
  * 页面：https://inv-veri.chinatax.gov.cn/fpcygzfw/national-invoice-check
  *
@@ -35,377 +35,28 @@
   const IMPORT_MAX_BYTES = 500 * 1024;
   const TOAST_SELECTORS = ['.t-message', '.t-notification', '.t-toast', '.popup-message'].join(',');
 
-  let host = null;
-  let shadow = null;
-  let ball = null;
-  let statusEl = null;
-  let overlayEl = null;
-  let progressEl = null;
-  let reportBarEl = null;
-  let reportTextEl = null;
-  let startBtn = null;
-  let stopBtn = null;
-  let pdfInput = null;
-  let excelInput = null;
-  let pdfListEl = null;
-  let excelListEl = null;
   let running = false;
   let abortRequested = false;
-  let selectedMode = '';
-  let selectedPdfFiles = [];
-  let selectedExcelFile = null;
-  let excelRows = [];
-  let lastReport = null;
+  let currentJobId = '';
   let consecutiveCaptchaFailures = 0;
 
   function onInvoicePage() {
     return location.pathname.includes(PAGE_PATH) || location.pathname.includes('national-invoice-check');
   }
 
-  function ensureFloatBall() {
-    if (host) {
-      host.style.display = onInvoicePage() ? 'block' : 'none';
-      return;
+  function setProgress(text, kind = '') {
+    const value = String(text || '');
+    console.log('[AniCap]', value);
+    try {
+      chrome.runtime?.sendMessage?.({
+        type: 'BATCH_PROGRESS',
+        jobId: currentJobId,
+        text: value,
+        kind
+      })?.catch?.(() => {});
+    } catch {
+      // 忽略进度上报异常
     }
-    host = document.createElement('div');
-    host.id = 'moni-tax-invoice-helper';
-    host.style.cssText =
-      'position:fixed;right:max(20px,env(safe-area-inset-right,0px));' +
-      'bottom:max(92px,calc(env(safe-area-inset-bottom,0px) + 84px));' +
-      'z-index:2147483647;display:block;';
-    shadow = host.attachShadow({ mode: 'open' });
-    shadow.innerHTML = `
-      <style>
-        [hidden]{display:none !important}
-        *{box-sizing:border-box}
-        .wrap{display:flex;flex-direction:column;align-items:flex-end;gap:10px;font-family:system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
-        .ball{position:relative;width:60px;height:60px;border-radius:50%;border:1px solid rgba(255,255,255,.4);cursor:pointer;
-          background:linear-gradient(145deg,#3b82f6 0%,#2563eb 48%,#1d4ed8 100%);color:#fff;padding:0;
-          box-shadow:0 10px 28px rgba(37,99,235,.42),0 3px 10px rgba(15,23,42,.22),inset 0 1px 0 rgba(255,255,255,.35);
-          display:flex;align-items:center;justify-content:center;outline:none;touch-action:manipulation;
-          -webkit-tap-highlight-color:transparent;transition:transform .18s ease,box-shadow .18s ease,filter .18s ease}
-        .ball svg{width:30px;height:30px;display:block;filter:drop-shadow(0 1px 2px rgba(15,23,42,.18))}
-        .ball::after{content:"";position:absolute;inset:-6px;border-radius:50%;border:1px solid rgba(59,130,246,.3);
-          pointer-events:none;animation:ballPulse 2.8s ease-out infinite}
-        .ball:hover{transform:translateY(-2px) scale(1.04);box-shadow:0 14px 34px rgba(37,99,235,.48),0 4px 12px rgba(15,23,42,.24),inset 0 1px 0 rgba(255,255,255,.4)}
-        .ball:active{transform:scale(.96)}
-        .ball:focus-visible{box-shadow:0 0 0 4px rgba(59,130,246,.35),0 10px 28px rgba(37,99,235,.42)}
-        .ball.busy{background:linear-gradient(145deg,#fbbf24,#f59e0b 50%,#d97706);
-          box-shadow:0 10px 28px rgba(245,158,11,.42),0 3px 10px rgba(15,23,42,.22),inset 0 1px 0 rgba(255,255,255,.4);
-          animation:ballBusy 1.2s ease-in-out infinite}
-        .ball.busy::after{border-color:rgba(245,158,11,.4)}
-        @keyframes ballPulse{0%{transform:scale(.92);opacity:.7}70%{transform:scale(1.18);opacity:0}100%{opacity:0}}
-        @keyframes ballBusy{0%,100%{filter:brightness(1)}50%{filter:brightness(1.08)}}
-        .status{display:none;max-width:min(420px,calc(100vw - 32px));padding:10px 12px;border-radius:12px;
-          background:rgba(15,23,42,.94);border:1px solid rgba(255,255,255,.12);color:#fff;font-size:12.5px;line-height:1.6;
-          box-shadow:0 10px 28px rgba(15,23,42,.3);white-space:pre-wrap;word-break:break-word;
-          backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
-        .status.show{display:block}
-        .status.ok{background:rgba(20,83,45,.95);border-color:rgba(134,239,172,.28)}
-        .status.err{background:rgba(127,29,29,.95);border-color:rgba(252,165,165,.28)}
-        .overlay{position:fixed;inset:0;z-index:2147483646;padding:16px;background:rgba(15,23,42,.46);
-          backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);display:flex;align-items:center;justify-content:center}
-        .panel{width:min(560px,100%);max-height:min(760px,calc(100dvh - 32px));display:flex;flex-direction:column;
-          overflow:hidden;background:#fff;border:1px solid rgba(226,232,240,.9);border-radius:20px;color:#0f172a;
-          box-shadow:0 28px 70px rgba(15,23,42,.32),0 4px 14px rgba(15,23,42,.08)}
-        .panel-head{display:flex;align-items:center;gap:12px;padding:16px 18px;flex-shrink:0;
-          background:linear-gradient(135deg,#eff6ff 0%,#f0f9ff 55%,#ecfeff 100%);border-bottom:1px solid #e2e8f0}
-        .brand-icon{width:40px;height:40px;border-radius:12px;flex-shrink:0;display:flex;align-items:center;justify-content:center;
-          background:linear-gradient(145deg,#3b82f6,#1d4ed8);box-shadow:0 4px 12px rgba(37,99,235,.28)}
-        .brand-icon svg{width:24px;height:24px;display:block}
-        .head-text{flex:1;min-width:0}
-        .panel-title{font-size:15px;font-weight:700;letter-spacing:.2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-        .panel-sub{font-size:11.5px;color:#64748b;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-        .close-btn{width:32px;height:32px;border-radius:50%;border:none;background:transparent;color:#64748b;font-size:20px;
-          line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0;
-          transition:background .15s ease,color .15s ease}
-        .close-btn:hover{background:rgba(15,23,42,.07);color:#0f172a}
-        .panel-body{padding:16px 18px 18px;display:flex;flex-direction:column;gap:12px;overflow-y:auto;
-          background:#f8fafc;overscroll-behavior:contain}
-        .mode-card{border:1px solid #e2e8f0;border-radius:14px;padding:14px;background:#fff;box-shadow:0 1px 2px rgba(15,23,42,.04)}
-        .mode-head{display:flex;align-items:center;gap:8px;margin-bottom:6px}
-        .step-badge{width:24px;height:24px;border-radius:8px;background:#dbeafe;color:#1d4ed8;font-size:12px;font-weight:700;
-          display:flex;align-items:center;justify-content:center;flex-shrink:0}
-        .mode-title{font-size:13.5px;font-weight:700;color:#0f172a}
-        .mode-desc{font-size:12px;line-height:1.65;color:#64748b;margin:0 0 10px}
-        .row-btns{display:flex;flex-wrap:wrap;gap:8px}
-        .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:0 14px;
-          border-radius:10px;border:1px solid #cbd5e1;background:#fff;color:#334155;font-size:12.5px;font-weight:600;
-          cursor:pointer;white-space:nowrap;touch-action:manipulation;-webkit-tap-highlight-color:transparent;
-          transition:border-color .15s ease,color .15s ease,background .15s ease,box-shadow .15s ease,transform .1s ease}
-        .btn:hover{border-color:#93c5fd;color:#1d4ed8;background:#f8fbff}
-        .btn:active{transform:translateY(1px)}
-        .btn.primary{background:linear-gradient(135deg,#3b82f6,#2563eb);border-color:transparent;color:#fff;
-          box-shadow:0 4px 12px rgba(37,99,235,.28)}
-        .btn.primary:hover{background:linear-gradient(135deg,#2563eb,#1d4ed8);color:#fff;box-shadow:0 6px 16px rgba(37,99,235,.34)}
-        .btn.secondary{background:#f1f5f9;border-color:#e2e8f0;color:#334155}
-        .btn.secondary:hover{background:#e2e8f0;border-color:#cbd5e1;color:#0f172a}
-        .btn.danger{background:linear-gradient(135deg,#ef4444,#dc2626);border-color:transparent;color:#fff;
-          box-shadow:0 4px 12px rgba(220,38,38,.22)}
-        .btn.danger:hover{background:linear-gradient(135deg,#dc2626,#b91c1c);color:#fff}
-        .btn:disabled{opacity:.48;cursor:not-allowed;box-shadow:none;transform:none}
-        .file-list{margin-top:10px;padding:9px 11px;border-radius:10px;background:#f1f5f9;border-left:3px solid #60a5fa;
-          font-size:12px;line-height:1.7;color:#334155;white-space:pre-wrap;word-break:break-word;max-height:150px;overflow:auto}
-        .file-list:empty{display:none}
-        .panel-actions{display:flex;gap:10px;justify-content:flex-end;align-items:center;padding-top:2px}
-        .panel-actions .btn{min-height:40px;padding:0 20px;font-size:13px}
-        .progress{border-radius:12px;background:#eff6ff;border:1px solid #bfdbfe;padding:11px 12px;font-size:12px;
-          line-height:1.65;color:#1e40af;white-space:pre-wrap;word-break:break-word;max-height:160px;overflow:auto}
-        .report-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;border-radius:12px;
-          background:#f0fdf4;border:1px solid #bbf7d0;padding:10px 12px;font-size:12px;line-height:1.55;color:#166534;
-          white-space:pre-wrap;word-break:break-word}
-        .report-bar .btn{flex-shrink:0;min-height:32px;padding:0 12px}
-        @media (max-width:640px), (hover:none) and (pointer:coarse){
-          .ball{width:54px;height:54px}
-          .ball svg{width:27px;height:27px}
-          .overlay{align-items:flex-end;padding:0}
-          .panel{width:100%;max-width:100%;max-height:calc(100dvh - 6px);border-radius:20px 20px 0 0;border-bottom:none}
-          .panel-head{padding:14px 16px}
-          .panel-body{padding:14px 16px calc(16px + env(safe-area-inset-bottom,0px));gap:10px}
-          .mode-card{padding:12px;border-radius:12px}
-          .row-btns{flex-direction:column}
-          .row-btns .btn{width:100%;min-height:44px;font-size:13px}
-          .panel-actions{position:sticky;bottom:-14px;margin:0 -16px;padding:10px 16px 4px;
-            background:linear-gradient(180deg,rgba(248,250,252,0),#f8fafc 26%)}
-          .panel-actions .btn{flex:1;min-height:44px}
-          .report-bar{flex-wrap:wrap}
-          .report-bar .btn{width:100%;min-height:40px}
-          .status{font-size:12px}
-        }
-        @media (max-width:360px){
-          .panel-title{font-size:14px}
-          .mode-desc{font-size:11.5px}
-        }
-      </style>
-      <div class="wrap">
-        <div class="status" id="status"></div>
-        <button class="ball" id="ball" type="button" title="增值税发票批量查验助手" aria-label="打开批量自动化发票查验面板">
-          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path d="M6 3.5h9.5L19 7v11.2c0 .8-.7 1.5-1.5 1.5H6.5c-.8 0-1.5-.7-1.5-1.5V5c0-.8.7-1.5 1.5-1.5Z" fill="#fff" fill-opacity=".96"/>
-            <path d="M15.5 3.5V7H19" stroke="#1d4ed8" stroke-width="1.4" stroke-linejoin="round"/>
-            <path d="M8 9.5h6M8 12.5h5M8 15.5h3" stroke="#2563eb" stroke-width="1.5" stroke-linecap="round"/>
-            <circle cx="17" cy="17" r="4.6" fill="#22c55e" stroke="#fff" stroke-width="1.6"/>
-            <path d="m14.9 17.1 1.4 1.4 2.6-2.8" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-          </svg>
-        </button>
-      </div>
-      <div class="overlay" id="overlay" hidden>
-        <div class="panel" role="dialog" aria-modal="true" aria-label="批量自动化发票查验">
-          <div class="panel-head">
-            <div class="brand-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none">
-                <path d="M6 3.5h9.5L19 7v11.2c0 .8-.7 1.5-1.5 1.5H6.5c-.8 0-1.5-.7-1.5-1.5V5c0-.8.7-1.5 1.5-1.5Z" fill="#fff" fill-opacity=".96"/>
-                <path d="M15.5 3.5V7H19" stroke="#1d4ed8" stroke-width="1.4" stroke-linejoin="round"/>
-                <path d="M8 9.5h6M8 12.5h5M8 15.5h3" stroke="#2563eb" stroke-width="1.5" stroke-linecap="round"/>
-                <circle cx="17" cy="17" r="4.6" fill="#22c55e" stroke="#fff" stroke-width="1.6"/>
-                <path d="m14.9 17.1 1.4 1.4 2.6-2.8" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-              </svg>
-            </div>
-            <div class="head-text">
-              <div class="panel-title">批量自动化发票查验</div>
-              <div class="panel-sub" id="panelSub">PDF/OFD 官网导入解析 · Excel 逐条查验</div>
-            </div>
-            <button class="close-btn" id="closePanel" type="button" title="收起" aria-label="收起面板">×</button>
-          </div>
-          <div class="panel-body">
-            <div class="mode-card">
-              <div class="mode-head"><span class="step-badge">1</span><span class="mode-title">PDF / OFD 批量导入</span></div>
-              <div class="mode-desc">一次选择多个 PDF/OFD 发票文件（单个 ≤500KB）。点击「开始查验」后，程序逐个点击官网「导入」按钮，由官网自动解析并填写表单，再自动识别验证码完成查验。</div>
-              <div class="row-btns">
-                <input type="file" id="pdfInput" accept=".pdf,.ofd,.PDF,.OFD" multiple hidden>
-                <button class="btn" id="pickPdf" type="button">选择多个 PDF / OFD 文件</button>
-              </div>
-              <div class="file-list" id="pdfList"></div>
-            </div>
-            <div class="mode-card">
-              <div class="mode-head"><span class="step-badge">2</span><span class="mode-title">Excel 批量查验</span></div>
-              <div class="mode-desc">下载模板并填写「发票号码 / 开票日期 / 价税合计」，程序逐行填写官网表单并自动识别验证码查验。</div>
-              <div class="row-btns">
-                <button class="btn secondary" id="downloadTpl" type="button">下载 Excel 模板</button>
-                <input type="file" id="excelInput" accept=".xlsx,.xls" hidden>
-                <button class="btn" id="pickExcel" type="button">选择 Excel 文件</button>
-              </div>
-              <div class="file-list" id="excelList"></div>
-            </div>
-            <div class="panel-actions">
-              <button class="btn danger" id="stopBtn" type="button" hidden>停止</button>
-              <button class="btn primary" id="startBtn" type="button" disabled>开始查验</button>
-            </div>
-            <div class="progress" id="progress" hidden></div>
-            <div class="report-bar" id="reportBar" hidden>
-              <span id="reportText"></span>
-              <button class="btn secondary" id="downloadReportBtn" type="button">下载报告</button>
-            </div>
-          </div>
-        </div>
-      </div>`;
-    ball = shadow.getElementById('ball');
-    statusEl = shadow.getElementById('status');
-    overlayEl = shadow.getElementById('overlay');
-    progressEl = shadow.getElementById('progress');
-    reportBarEl = shadow.getElementById('reportBar');
-    reportTextEl = shadow.getElementById('reportText');
-    startBtn = shadow.getElementById('startBtn');
-    stopBtn = shadow.getElementById('stopBtn');
-    pdfInput = shadow.getElementById('pdfInput');
-    excelInput = shadow.getElementById('excelInput');
-    pdfListEl = shadow.getElementById('pdfList');
-    excelListEl = shadow.getElementById('excelList');
-
-    ball.addEventListener('click', () => {
-      overlayEl.hidden = !overlayEl.hidden;
-    });
-    shadow.getElementById('closePanel').addEventListener('click', () => {
-      overlayEl.hidden = true;
-    });
-    overlayEl.addEventListener('click', event => {
-      if (event.target === overlayEl) overlayEl.hidden = true;
-    });
-    document.addEventListener('keydown', event => {
-      if (event.key === 'Escape' && overlayEl && !overlayEl.hidden) overlayEl.hidden = true;
-    });
-    chrome.runtime?.onMessage?.addListener(message => {
-      if (message?.type === 'TOGGLE_PANEL' && onInvoicePage()) {
-        overlayEl.hidden = !overlayEl.hidden;
-      }
-    });
-    shadow.getElementById('pickPdf').addEventListener('click', () => pdfInput.click());
-    shadow.getElementById('pickExcel').addEventListener('click', () => excelInput.click());
-    shadow.getElementById('downloadTpl').addEventListener('click', async () => {
-      const res = await sendMessage({ type: 'DOWNLOAD_EXCEL_TEMPLATE' });
-      if (res?.ok) {
-        setStatus(`Excel 模板已下载：${res.path}`, 'ok');
-        setProgress(`Excel 模板已下载：${res.path}`);
-      } else {
-        setStatus(`下载模板失败：${res?.error || '未知错误'}`, 'err');
-      }
-    });
-    startBtn.addEventListener('click', () => {
-      if (!running) startBatch();
-    });
-    stopBtn.addEventListener('click', () => {
-      if (running) {
-        abortRequested = true;
-        setProgress('收到停止指令，正在结束当前步骤…');
-      }
-    });
-    shadow.getElementById('downloadReportBtn').addEventListener('click', async () => {
-      if (!lastReport) return;
-      const res = await sendMessage({
-        type: 'SAVE_REPORT',
-        rows: lastReport.rows,
-        summary: lastReport.summary,
-        abortReason: lastReport.abortReason,
-        url: location.href
-      });
-      if (res?.ok) {
-        lastReport.csvPath = res.csvPath;
-        showReportBar(res.csvPath, lastReport.summary, lastReport.abortReason);
-        setStatus(`报告已重新下载：${res.csvPath}`, 'ok');
-      } else {
-        setStatus(`下载报告失败：${res?.error || '未知错误'}`, 'err');
-      }
-    });
-
-    pdfInput.addEventListener('change', () => {
-      selectedPdfFiles = Array.from(pdfInput.files || []);
-      if (selectedPdfFiles.length) {
-        selectedMode = 'pdf';
-        selectedExcelFile = null;
-        excelRows = [];
-        excelInput.value = '';
-      }
-      renderSelections();
-    });
-    excelInput.addEventListener('change', async () => {
-      const file = excelInput.files?.[0] || null;
-      if (!file) return;
-      selectedMode = 'excel';
-      selectedExcelFile = file;
-      selectedPdfFiles = [];
-      pdfInput.value = '';
-      excelRows = [];
-      setProgress(`正在解析 Excel：${file.name} …`);
-      try {
-        excelRows = await parseExcelFile(file);
-        setProgress(`Excel 解析成功：${file.name}，共 ${excelRows.length} 条有效发票记录`);
-      } catch (err) {
-        excelRows = [];
-        selectedMode = '';
-        setStatus(`Excel 解析失败：${err?.message || err}`, 'err');
-        setProgress(`Excel 解析失败：${err?.message || err}`);
-      }
-      renderSelections();
-    });
-
-    document.documentElement.appendChild(host);
-    if (!onInvoicePage()) host.style.display = 'none';
-    renderSelections();
-    sendMessage({ type: 'GET_ACTIVE_CONFIG' })
-      .then(res => {
-        const panelSubEl = shadow.getElementById('panelSub');
-        if (!res?.ok || !panelSubEl) return;
-        let hostLabel = res.apiBase || '';
-        try {
-          hostLabel = new URL(res.apiBase).host || hostLabel;
-        } catch {
-          // 保留原始地址
-        }
-        const envLabel = res.env === 'production' ? '生产环境' : '开发环境';
-        panelSubEl.textContent = `${envLabel} · ${hostLabel} · PDF/OFD 官网导入解析`;
-      })
-      .catch(() => {});
-  }
-
-  function setStatus(text, kind) {
-    if (!statusEl) return;
-    statusEl.textContent = text || '';
-    statusEl.className = `status${text ? ' show' : ''}${kind ? ' ' + kind : ''}`;
-  }
-
-  function setProgress(text, kind) {
-    if (progressEl) {
-      progressEl.hidden = !text;
-      progressEl.textContent = text || '';
-    }
-    setStatus(text, kind);
-  }
-
-  function renderSelections() {
-    if (pdfListEl) {
-      if (selectedPdfFiles.length) {
-        pdfListEl.textContent =
-          `已选择 ${selectedPdfFiles.length} 个文件：\n` +
-          selectedPdfFiles
-            .slice(0, 8)
-            .map((f, i) => `${i + 1}. ${f.name}（${Math.max(1, Math.round(f.size / 1024))}KB）`)
-            .join('\n') +
-          (selectedPdfFiles.length > 8 ? `\n… 其余 ${selectedPdfFiles.length - 8} 个` : '');
-      } else {
-        pdfListEl.textContent = '';
-      }
-    }
-    if (excelListEl) {
-      if (selectedExcelFile && excelRows.length) {
-        excelListEl.textContent =
-          `已选择：${selectedExcelFile.name}\n有效记录 ${excelRows.length} 条：\n` +
-          excelRows
-            .slice(0, 4)
-            .map(r => `第${r.rowIndex}行  ${r.fphm}  ${r.kprq}  ${r.kpje}`)
-            .join('\n') +
-          (excelRows.length > 4 ? `\n… 其余 ${excelRows.length - 4} 条` : '');
-      } else if (selectedExcelFile) {
-        excelListEl.textContent = `已选择：${selectedExcelFile.name}（无有效记录）`;
-      } else {
-        excelListEl.textContent = '';
-      }
-    }
-    if (startBtn) {
-      const ready = selectedMode === 'pdf' ? selectedPdfFiles.length > 0 : selectedMode === 'excel' && excelRows.length > 0;
-      startBtn.disabled = running || !ready;
-    }
-    if (stopBtn) stopBtn.hidden = !running;
-    if (ball) ball.classList.toggle('busy', running);
   }
 
   function sleep(ms) {
@@ -1356,48 +1007,78 @@
     };
   }
 
-  function showReportBar(path, summary, abortReason) {
-    if (!reportBarEl || !reportTextEl) return;
-    reportBarEl.hidden = false;
-    reportTextEl.textContent =
-      `报告已生成：${path}\n正确 ${summary.correct}，不一致 ${summary.mismatch}，失败 ${summary.failed}，共 ${summary.processed}/${summary.total} 条` +
-      (abortReason ? `\n中止原因：${abortReason}` : '');
+  function base64ToFile(item, defaultMime = 'application/octet-stream') {
+    const binary = atob(String(item?.b64 || ''));
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    const name = String(item?.name || 'file');
+    const lower = name.toLowerCase();
+    let mime = item?.type || defaultMime;
+    if (lower.endsWith('.pdf')) mime = 'application/pdf';
+    else if (lower.endsWith('.ofd')) mime = 'application/ofd';
+    else if (lower.endsWith('.xlsx')) mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    else if (lower.endsWith('.xls')) mime = 'application/vnd.ms-excel';
+    return new File([bytes], name, { type: mime });
   }
 
-  async function startBatch() {
-    if (running) return;
-    const tasks =
-      selectedMode === 'pdf'
-        ? selectedPdfFiles.map((file, i) => ({
-            source: 'PDF/OFD',
-            sourceRef: file.name,
-            file,
-            index: i + 1
-          }))
-        : excelRows.map((row, i) => ({
-            source: 'Excel',
-            sourceRef: `第${row.rowIndex}行`,
-            fphm: row.fphm,
-            kprq: row.kprq,
-            kpje: row.kpje,
-            index: i + 1
-          }));
-    if (!tasks.length) return;
+  function notifyDone(payload = {}) {
+    try {
+      chrome.runtime?.sendMessage?.({
+        type: 'BATCH_DONE',
+        jobId: currentJobId,
+        ...payload
+      })?.catch?.(() => {});
+    } catch {
+      // 忽略任务结束上报异常
+    }
+  }
 
+  async function buildTasksFromJob(job) {
+    if (job?.mode === 'pdf') {
+      const files = Array.isArray(job.files) ? job.files : [];
+      return files.map((item, i) => ({
+        source: 'PDF/OFD',
+        sourceRef: item?.name || `PDF-${i + 1}`,
+        file: base64ToFile(item, 'application/pdf'),
+        index: i + 1
+      }));
+    }
+    if (job?.mode === 'excel') {
+      const excelFile = base64ToFile(job.file || {}, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      const rows = await parseExcelFile(excelFile);
+      return rows.map((row, i) => ({
+        source: 'Excel',
+        sourceRef: `第${row.rowIndex}行`,
+        fphm: row.fphm,
+        kprq: row.kprq,
+        kpje: row.kpje,
+        index: i + 1
+      }));
+    }
+    throw new Error('未知的批量任务类型');
+  }
+
+  async function runBatch(job = {}) {
+    if (running) throw new Error('当前页面已有任务正在运行');
     running = true;
     abortRequested = false;
+    currentJobId = job.id || `job-${Date.now()}`;
     consecutiveCaptchaFailures = 0;
-    lastReport = null;
-    if (reportBarEl) reportBarEl.hidden = true;
-    renderSelections();
 
     const rows = [];
     let abortReason = '';
     let fatalError = '';
-    const total = tasks.length;
+    let total = 0;
+    let reportPath = '';
 
     try {
-      await waitFor(() => findFieldInput('fphm'), 10000);
+      const tasks = await buildTasksFromJob(job);
+      if (!tasks.length) {
+        throw new Error(job.mode === 'excel' ? 'Excel 中没有有效的发票记录' : '未选择 PDF/OFD 文件');
+      }
+      total = tasks.length;
+      setProgress(`官网查验页已就绪，共 ${total} 条任务，准备开始…`);
+      await waitFor(() => findFieldInput('fphm'), 12000);
       await dismissNoticeDialogs();
 
       for (let i = 0; i < tasks.length; i++) {
@@ -1498,22 +1179,18 @@
       abortReason = fatalError;
     } finally {
       running = false;
-      renderSelections();
       const summary = summarize(rows, total, abortReason);
-      lastReport = { rows, summary, abortReason };
-      let reportPath = '';
       try {
         const saved = await sendMessage({
           type: 'SAVE_REPORT',
+          jobId: currentJobId,
           rows,
           summary,
           abortReason,
           url: location.href
         });
         if (saved?.ok) {
-          reportPath = saved.csvPath;
-          lastReport.csvPath = reportPath;
-          showReportBar(reportPath, summary, abortReason);
+          reportPath = saved.csvPath || '';
         } else {
           console.warn('[AniCap] 保存报告失败:', saved?.error);
         }
@@ -1528,7 +1205,7 @@
         reportPath ? `报告：${reportPath}` : ''
       ].filter(Boolean);
       setProgress(lines.join('\n'), abortReason ? 'err' : 'ok');
-      if (overlayEl) overlayEl.hidden = false;
+      notifyDone({ summary, abortReason, fatalError, reportPath });
     }
   }
 
@@ -1548,6 +1225,31 @@
     }
   }
 
-  ensureFloatBall();
-  setInterval(ensureFloatBall, 1000);
+  chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    if (message?.type !== 'RUN_BATCH') return false;
+    if (running) {
+      sendResponse({ ok: false, error: '当前页面已有任务正在运行' });
+      return true;
+    }
+    runBatch(message.job || {}).catch(err => {
+      running = false;
+      const messageText = err?.message || String(err);
+      notifyDone({
+        summary: summarize([], 0, messageText),
+        abortReason: messageText,
+        fatalError: messageText,
+        reportPath: ''
+      });
+    });
+    sendResponse({ ok: true });
+    return true;
+  });
+
+  if (onInvoicePage()) {
+    try {
+      chrome.runtime?.sendMessage?.({ type: 'CONTENT_READY', url: location.href })?.catch?.(() => {});
+    } catch {
+      // 忽略就绪通知异常
+    }
+  }
 })();
