@@ -111,6 +111,7 @@ jobs:
           mkdir -p "$STAGE"
           cp manifest.json background.js content.js popup.html popup.css popup.js result.html result.css result.js README.md "$STAGE/"
           cp -r assets vendor config "$STAGE/"
+          rm -f "$STAGE/config/dev.json"
           (cd dist && zip -qr "AniCap-${{ steps.version.outputs.tag }}.zip" AniCap)
           ls -lh "dist/AniCap-${{ steps.version.outputs.tag }}.zip"
 

@@ -3,10 +3,11 @@
  * 生成本地开发测试包（dist/AniCap-dev + dist/AniCap-vX.Y.Z-dev.zip）。
  *
  * 开发环境同样走正式 API：POST /api/v1/captcha/solve，X-Api-Key 鉴权、每次扣积分。
- * 真实 DEV_API_KEY 只从 Secrets 仓 ci/AnitCap-deploy.env 读取并写入 dist，绝不回写仓库 config/dev.json。
+ * 真实 DEV_API_KEY 从 Secrets 仓 backup/AnitCap-dev.env（或环境变量）读取并写入 dist，
+ * 仓库内 config/dev.example.json 仅为模板；本地 config/dev.json 已被 .gitignore 忽略。
  *
  * 用法：
- *   node scripts/build-dev.mjs --env-file d:/work/Secrets/ci/AnitCap-deploy.env
+ *   node scripts/build-dev.mjs --env-file d:/work/Secrets/backup/AnitCap-dev.env
  *   或设置环境变量 DEV_API_KEY / DEV_API_BASE 后直接运行。
  */
 import fs from 'node:fs';
@@ -42,7 +43,10 @@ function loadEnvFile(file) {
 }
 
 const args = parseArgs(process.argv.slice(2));
-const envFile = args.envFile || process.env.ANICAP_ENV_FILE || '';
+const envFile =
+  args.envFile ||
+  process.env.ANICAP_ENV_FILE ||
+  (fs.existsSync('d:/work/Secrets/backup/AnitCap-dev.env') ? 'd:/work/Secrets/backup/AnitCap-dev.env' : '');
 const env = envFile && fs.existsSync(envFile) ? loadEnvFile(envFile) : process.env;
 
 let apiBase = String(env.DEV_API_BASE || env.DEV_API_URL || '').trim().replace(/\/+$/, '');
@@ -50,7 +54,7 @@ apiBase = apiBase.replace(/\/api\/v1$/i, '');
 const apiKey = String(env.DEV_API_KEY || '').trim();
 
 if (!apiBase) {
-  console.error('缺少 DEV_API_BASE / DEV_API_URL（请检查 Secrets 仓 ci/AnitCap-deploy.env）');
+  console.error('缺少 DEV_API_BASE / DEV_API_URL（请检查 Secrets 仓 backup/AnitCap-dev.env，或通过 --env-file 指定）');
   process.exit(1);
 }
 if (!/^https?:\/\//i.test(apiBase)) {
@@ -58,12 +62,13 @@ if (!/^https?:\/\//i.test(apiBase)) {
   process.exit(1);
 }
 if (!/^mk_live_[A-Za-z0-9_-]+$/.test(apiKey)) {
-  console.error('缺少有效 DEV_API_KEY（应以 mk_live_ 开头，请检查 Secrets 仓 ci/AnitCap-deploy.env）');
+  console.error('缺少有效 DEV_API_KEY（应以 mk_live_ 开头，请检查 Secrets 仓 backup/AnitCap-dev.env）');
   process.exit(1);
 }
 
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.json'), 'utf8'));
-const devTemplate = JSON.parse(fs.readFileSync(path.join(ROOT, 'config/dev.json'), 'utf8'));
+const templatePath = path.join(ROOT, 'config/dev.example.json');
+const devTemplate = JSON.parse(fs.readFileSync(templatePath, 'utf8'));
 const devConfig = {
   ...devTemplate,
   env: 'development',

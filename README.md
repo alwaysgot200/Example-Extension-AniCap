@@ -26,19 +26,20 @@
 
 | 文件 | 环境 | API 地址 | 调用方式 |
 | --- | --- | --- | --- |
-| `config/dev.json` | 开发 | `http://192.168.1.27` | `POST /api/v1/captcha/solve`，`X-Api-Key`（开发 Key，按次扣积分） |
-| `config/prod.json` | 生产 | `https://rpa.80fafa.com` | `POST /api/v1/captcha/solve`，`X-Api-Key`（PTA 专用 Key，按次扣积分） |
+| `config/dev.json`（本地，**git 忽略**） | 开发 | `http://192.168.1.27` | `POST /api/v1/captcha/solve`，`X-Api-Key`（开发 Key，按次扣积分） |
+| `config/dev.example.json`（入库模板） | 开发模板 | `http://192.168.1.27` | 复制为 `config/dev.json` 后填入开发 Key |
+| `config/prod.json`（入库模板，CI 注入覆盖） | 生产 | `https://rpa.80fafa.com` | `POST /api/v1/captcha/solve`，`X-Api-Key`（PTA 专用 Key，按次扣积分） |
 
-- 仓库中的 `config/dev.json` 与 `config/prod.json` 都只是模板，`apiKey` 为空或 `__PTA_KEY__`，**不提交真实密钥**。
+- 仓库中的 `config/dev.example.json` 与 `config/prod.json` 都只是模板，`apiKey` 为空或 `__PTA_KEY__`，**不提交真实密钥**；本地 `config/dev.json` 已被 `.gitignore` 忽略。
 - 启动批量任务前会先调用 `POST /api/v1/captcha/verify-key` 预检：
   - 未配置 Key → 提示到平台「打码器管理 → API Key 管理」创建/轮换；
   - Key 无效/过期/禁用/未开通产品 → 提示重新生成或核对权限；
   - 积分不足（低于 50）→ 提示充值；
   - 网络不通/超时 → 提示检查网络与 API 地址。
 - 识别过程中遇到 401/402/403/429/5xx 或网络错误会立即中止整批并在结果窗口说明原因，不会无意义重试 10 次；单张验证码失败（如 422 图片问题）才按原逻辑归档重试。
-- 真实密钥保存在私有 Secrets 仓 `alwaysgot200/Secrets` 的 `ci/AnitCap-deploy.env`：
-  - 生产：`API_URL=https://rpa.80fafa.com/api/v1`、`PTA_KEY=mk_live_...`
-  - 开发：`DEV_API_BASE=http://192.168.1.27`、`DEV_API_KEY=mk_live_...`
+- 真实密钥保存在私有 Secrets 仓 `alwaysgot200/Secrets`：
+  - 生产文件 `ci/AnitCap-deploy.env`（**只放生产变量**）：`API_URL=https://rpa.80fafa.com/api/v1`、`PTA_KEY=mk_live_...`
+  - 开发/测试构建文件 `backup/AnitCap-dev.env`：`DEV_API_BASE=http://192.168.1.27`、`DEV_API_KEY=mk_live_...`
 
 ## 平台 API Key 管理入口
 
@@ -51,14 +52,18 @@
 
 ## 本地开发
 
+开发机可直接使用本地未入库的 `config/dev.json`（由 `config/dev.example.json` 复制并填入开发 Key），后台加载仓库根目录即可；也可以生成带配置的开发包：
+
 ```powershell
-# 从 Secrets 注入 DEV_API_KEY 生成开发测试包（config/dev.json 模板保持无密钥）
-node scripts/build-dev.mjs --env-file d:/work/Secrets/ci/AnitCap-deploy.env
+# 从 Secrets 的开发变量文件注入 DEV_API_KEY 生成开发测试包（默认读取 d:/work/Secrets/backup/AnitCap-dev.env）
+node scripts/build-dev.mjs --env-file d:/work/Secrets/backup/AnitCap-dev.env
 ```
 
 1. 在 Chrome 打开 `chrome://extensions`，开启「开发者模式」。
-2. 点击「加载已解压的扩展程序」，选择 `dist/AniCap-dev`（或解压 `dist/AniCap-vX.Y.Z-dev.zip`）。
+2. 点击「加载已解压的扩展程序」，选择仓库根目录（需已有本地 `config/dev.json`）或 `dist/AniCap-dev`（或解压 `dist/AniCap-vX.Y.Z-dev.zip`）。
 3. 点击浏览器工具栏扩展图标打开面板，选择 PDF/OFD 或 Excel 开始查验。
+
+> 192.168.1.27 上的 GitLab Runner 构建同样读取 `d:/work/Secrets/backup/AnitCap-dev.env`（不要读取生产 `ci/AnitCap-deploy.env`）。
 
 ## 生产构建（GitHub Actions）
 
@@ -85,10 +90,11 @@ popup.html/css/js      扩展图标弹窗：选择 PDF/OFD 或 Excel、启动任
 result.html/css/js     任务完成后单独弹出的结果窗口：汇总、明细表、截图/错误说明与报告下载
 background.js          配置加载、任务队列/官网标签生命周期、验证码 API 代理、临时保存/归档、截图、报告与模板下载
 content.js             官网页面自动化：导入解析、Excel 解析、填表、验证码、结果判定、截图请求（无悬浮 UI）
-config/dev.json        开发环境配置（入库）
+config/dev.json        本地开发配置（git 忽略，不入库）
+config/dev.example.json 开发配置模板（入库，无密钥）
 config/prod.json       生产环境配置模板（CI 注入覆盖）
-scripts/gen-prod-config.mjs  从 Secrets env 生成生产配置
-scripts/build-dev.mjs        从 Secrets 注入开发 Key 生成 dist/AniCap-dev 与开发 zip
+scripts/gen-prod-config.mjs  从 Secrets ci/AnitCap-deploy.env 生成生产配置
+scripts/build-dev.mjs        从 Secrets backup/AnitCap-dev.env 注入开发 Key 生成 dist/AniCap-dev 与开发 zip
 assets/                图标与 Excel 模板
 vendor/                SheetJS（Excel 解析）
 .github/workflows/     生产构建 CI
