@@ -81,16 +81,12 @@
     startBtn.textContent = busy ? '正在提交…' : jobRunning ? '任务运行中…' : '开始查验';
   }
 
-  function renderJobState(res) {
-    if (!res?.ok) return;
-    jobRunning = Boolean(res.running);
-    renderSelections();
-  }
-
   async function refreshState() {
     try {
       const res = await send({ type: 'GET_STATE' });
-      renderJobState(res);
+      if (!res?.ok) return;
+      jobRunning = Boolean(res.running);
+      renderSelections();
     } catch {
       // 弹窗关闭过程中可能无法通信，忽略
     }

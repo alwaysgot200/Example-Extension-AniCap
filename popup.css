@@ -244,47 +244,7 @@ body {
   color: #991b1b;
 }
 
-.progress {
-  border-radius: 12px;
-  background: #eff6ff;
-  border: 1px solid #bfdbfe;
-  padding: 10px 12px;
-  font-size: 12px;
-  line-height: 1.65;
-  color: #1e40af;
-  white-space: pre-wrap;
-  word-break: break-word;
-  max-height: 170px;
-  overflow: auto;
-}
-
-.report-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  border-radius: 12px;
-  background: #f0fdf4;
-  border: 1px solid #bbf7d0;
-  padding: 10px 12px;
-  font-size: 12px;
-  line-height: 1.55;
-  color: #166534;
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-
-.report-bar .btn {
-  flex-shrink: 0;
-  min-height: 32px;
-  padding: 0 12px;
-}
-
 @media (max-width: 480px), (hover: none) and (pointer: coarse) {
-  .app {
-    max-height: 600px;
-  }
-
   .row-btns {
     flex-direction: column;
   }
@@ -297,14 +257,5 @@ body {
 
   .actions .btn {
     min-height: 44px;
-  }
-
-  .report-bar {
-    flex-wrap: wrap;
-  }
-
-  .report-bar .btn {
-    width: 100%;
-    min-height: 40px;
   }
 }

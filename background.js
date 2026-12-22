@@ -659,8 +659,8 @@ async function finishBatchJob(message, sender) {
   await openResultWindow();
 }
 
-async function getJobStateForPopup() {
-  let state = await getJobState();
+async function getRunningState() {
+  const state = await getJobState();
   const active = await getActiveJob();
   let running = false;
   if (active?.tabId) {
@@ -669,7 +669,7 @@ async function getJobStateForPopup() {
       running = state.status === 'running';
     } catch {
       if (state.status === 'running') {
-        state = await setJobState({
+        await setJobState({
           ...state,
           status: 'error',
           text: '官网标签页已关闭，任务中断',
@@ -680,20 +680,7 @@ async function getJobStateForPopup() {
       }
     }
   }
-  const lastReport = await readLocal(LAST_REPORT_KEY, null);
-  return {
-    ok: true,
-    state,
-    running,
-    hasLastReport: Boolean(lastReport?.csv),
-    lastReport: lastReport
-      ? {
-          csvPath: lastReport.csvPath || '',
-          savedAt: lastReport.savedAt || 0,
-          summary: lastReport.summary || null
-        }
-      : null
-  };
+  return { ok: true, running };
 }
 
 async function downloadLastReport(format = 'csv') {
@@ -770,12 +757,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   } else if (type === 'START_BATCH') {
     task = startBatchJob(message);
   } else if (type === 'GET_STATE') {
-    task = getJobStateForPopup();
-  } else if (type === 'BATCH_PROGRESS') {
-    task = updateJobState({
-      text: String(message.text || ''),
-      kind: String(message.kind || '')
-    }).then(() => ({ ok: true }));
+    task = getRunningState();
   } else if (type === 'BATCH_DONE') {
     task = finishBatchJob(message, sender).then(() => ({ ok: true }));
   } else if (type === 'DOWNLOAD_LAST_REPORT') {

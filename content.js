@@ -1,5 +1,5 @@
 /**
- * 增值税发票批量自动化查验助手（AniCap v0.6，官网页面自动化执行端，无悬浮 UI）
+ * 增值税发票批量自动化查验助手（AniCap v0.8，官网页面自动化执行端）
  *
  * 页面：https://inv-veri.chinatax.gov.cn/fpcygzfw/national-invoice-check
  *
@@ -36,27 +36,15 @@
   const TOAST_SELECTORS = ['.t-message', '.t-notification', '.t-toast', '.popup-message'].join(',');
 
   let running = false;
-  let abortRequested = false;
   let currentJobId = '';
   let consecutiveCaptchaFailures = 0;
 
   function onInvoicePage() {
-    return location.pathname.includes(PAGE_PATH) || location.pathname.includes('national-invoice-check');
+    return location.pathname.includes(PAGE_PATH);
   }
 
-  function setProgress(text, kind = '') {
-    const value = String(text || '');
-    console.log('[AniCap]', value);
-    try {
-      chrome.runtime?.sendMessage?.({
-        type: 'BATCH_PROGRESS',
-        jobId: currentJobId,
-        text: value,
-        kind
-      })?.catch?.(() => {});
-    } catch {
-      // 忽略进度上报异常
-    }
+  function setProgress(text) {
+    console.log('[AniCap]', String(text || ''));
   }
 
   function sleep(ms) {
@@ -594,12 +582,6 @@
     return error;
   }
 
-  function makeAbort(message) {
-    const error = new Error(message);
-    error.name = 'AbortError';
-    return error;
-  }
-
   async function importPdfOrOfd(file) {
     if (!file) throw new Error('文件为空');
     if (file.size > IMPORT_MAX_BYTES) {
@@ -665,7 +647,6 @@
     const deadline = clickedAt + 22000;
     try {
       while (Date.now() < deadline) {
-        if (abortRequested) throw makeAbort('用户手动停止');
         const fphm = findFieldInput('fphm')?.value?.trim() || '';
         const kpje = findFieldInput('kpje')?.value?.trim() || '';
         const kprq = findFieldInput('kprq')?.value?.trim() || '';
@@ -825,7 +806,6 @@
     let attempts = 0;
     let lastAnswer = '';
     while (true) {
-      if (abortRequested) throw makeAbort('用户手动停止');
       attempts += 1;
       setProgress(
         `(${currentIndex}/${total}) ${task.sourceRef} 第 ${attempts} 次验证码` +
@@ -1061,7 +1041,6 @@
   async function runBatch(job = {}) {
     if (running) throw new Error('当前页面已有任务正在运行');
     running = true;
-    abortRequested = false;
     currentJobId = job.id || `job-${Date.now()}`;
     consecutiveCaptchaFailures = 0;
 
@@ -1082,10 +1061,6 @@
       await dismissNoticeDialogs();
 
       for (let i = 0; i < tasks.length; i++) {
-        if (abortRequested) {
-          abortReason = '用户手动停止';
-          break;
-        }
         const task = tasks[i];
         setProgress(`正在处理 ${i + 1}/${total}：${task.sourceRef}`);
         let attempts = 0;
@@ -1146,10 +1121,6 @@
               error: message,
               finishedAt: failedAt
             });
-            break;
-          }
-          if (err?.name === 'AbortError') {
-            abortReason = '用户手动停止';
             break;
           }
           const failedAt = formatDateTime();
