@@ -43,7 +43,7 @@ function normalizeConfig(raw) {
   apiBase = apiBase.replace(/\/api\/v1$/i, '');
   if (!apiBase) return null;
   const apiKey = String(raw.apiKey || raw.apiKeyValue || '').trim();
-  // 仓库内生产模板以 __PTA_KEY__ 占位，未注入真实密钥时自动回退开发配置
+  // 仓库内生产模板以 __PROD_API_KEY__ 占位，未注入真实密钥时自动回退开发配置
   if (raw.env === 'production' && (!apiKey || apiKey.startsWith('__'))) return null;
   const solveMode = String(raw.solveMode || '').trim() || (String(raw.solvePath || '').includes('/solve') ? 'solve' : 'test');
   const modelCode = String(raw.modelCode || 'CT-0001').trim() || 'CT-0001';

@@ -28,9 +28,9 @@
 | --- | --- | --- | --- |
 | `config/dev.json`（本地，**git 忽略**） | 开发 | `http://192.168.1.27` | `POST /api/v1/captcha/solve`，`X-Api-Key`（开发 Key，按次扣积分） |
 | `config/dev.example.json`（入库模板） | 开发模板 | `http://192.168.1.27` | 复制为 `config/dev.json` 后填入开发 Key |
-| `config/prod.json`（入库模板，CI 注入覆盖） | 生产 | `https://rpa.80fafa.com` | `POST /api/v1/captcha/solve`，`X-Api-Key`（PTA 专用 Key，按次扣积分） |
+| `config/prod.json`（入库模板，CI 注入覆盖） | 生产 | `https://rpa.80fafa.com` | `POST /api/v1/captcha/solve`，`X-Api-Key`（生产系统生成的 `AniCap-Prod` Key，按次扣积分） |
 
-- 仓库中的 `config/dev.example.json` 与 `config/prod.json` 都只是模板，`apiKey` 为空或 `__PTA_KEY__`，**不提交真实密钥**；本地 `config/dev.json` 已被 `.gitignore` 忽略。
+- 仓库中的 `config/dev.example.json` 与 `config/prod.json` 都只是模板，`apiKey` 为空或 `__PROD_API_KEY__`，**不提交真实密钥**；本地 `config/dev.json` 已被 `.gitignore` 忽略。
 - 启动批量任务前会先调用 `POST /api/v1/captcha/verify-key` 预检：
   - 未配置 Key → 提示到平台「打码器管理 → API Key 管理」创建/轮换；
   - Key 无效/过期/禁用/未开通产品 → 提示重新生成或核对权限；
