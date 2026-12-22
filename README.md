@@ -31,7 +31,7 @@
 | `config/prod.example.json`（入库模板） | 生产模板 | `https://rpa.80fafa.com` | 由 CI 生成 `config/prod.json` 打包 |
 | `config/prod.json`（CI 生成，**git 忽略**） | 生产 | `https://rpa.80fafa.com` | `POST /api/v1/captcha/solve`，`X-Api-Key`（按次扣积分） |
 
-- `apiKey` 可留空：配置文件非空时自动预填到扩展「设置」输入框；为空时由用户在弹窗右上角「设置」中手动填写并保存（保存在 `chrome.storage.local`，优先于配置文件）。
+- 扩展弹窗右上角「设置」中可编辑 `API-KEY` 与服务器地址，输入框显示当前生效配置（配置文件中非空时自动填入，为空时由用户手动填写）；保存后持久化到 `chrome.storage.local` 并立即生效（优先于打包配置文件，Chrome 扩展无法改写打包目录内的 `config/*.json`）。
 - 仓库中的 `config/dev.example.json` 与 `config/prod.example.json` 都只是模板，`apiKey` 为空，**不提交真实密钥**。
 - 启动批量任务前会先调用 `POST /api/v1/captcha/verify-key` 预检：
   - 未配置 Key → 提示点击扩展右上角「设置」填写 API Key，或到平台「打码器管理 → API Key 管理」创建/轮换；

@@ -73,13 +73,16 @@
         <div class="modal-body">
           <label class="field-label" for="apiKeyInput">API-KEY</label>
           <input class="field-input" id="apiKeyInput" type="text" placeholder="请输入 API Key（mk_live_...）" autocomplete="off" spellcheck="false" />
-          <div class="field-hint">配置文件中已提供 API Key 时会自动填入；为空时请手动输入后保存。</div>
+          <div class="field-hint">配置文件中已提供 API Key 时会自动填入；修改后保存即持久生效。</div>
+          <label class="field-label" for="apiBaseInput">服务器地址</label>
+          <input class="field-input" id="apiBaseInput" type="text" placeholder="https://rpa.80fafa.com" autocomplete="off" spellcheck="false" />
+          <div class="field-hint">配置文件中已提供服务器地址时会自动填入；修改后保存即持久生效。</div>
           <div class="server-row">
             <div class="server-info">
-              <div class="field-label">服务器</div>
+              <div class="field-label">服务器密钥管理</div>
               <div class="server-url" id="serverUrl">—</div>
             </div>
-            <button class="btn secondary" id="openServerLink" type="button">服务器密钥管理</button>
+            <button class="btn secondary" id="openServerLink" type="button">打开页面</button>
           </div>
           <div class="modal-status" id="settingsStatus" hidden></div>
         </div>

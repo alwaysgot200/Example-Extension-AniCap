@@ -84,11 +84,18 @@ async function loadConfigFile() {
   return activeConfig;
 }
 
-async function getStoredApiKey() {
+function normalizeApiBase(value) {
+  let apiBase = String(value || '').trim().replace(/\/+$/, '');
+  apiBase = apiBase.replace(/\/api\/v1$/i, '');
+  if (!/^https?:\/\//i.test(apiBase)) return '';
+  return apiBase;
+}
+
+async function getStoredSettings() {
   try {
     const stored = await chrome.storage.local.get(SETTINGS_KEY);
     const settings = stored?.[SETTINGS_KEY];
-    if (settings && typeof settings.apiKey === 'string') return settings.apiKey.trim();
+    if (settings && typeof settings === 'object') return settings;
   } catch {
     // 读取设置失败时按未保存处理
   }
@@ -97,17 +104,27 @@ async function getStoredApiKey() {
 
 async function loadConfig() {
   const base = await loadConfigFile();
-  const storedApiKey = await getStoredApiKey();
-  return { ...base, apiKey: storedApiKey !== null ? storedApiKey : base.apiKey };
+  const settings = await getStoredSettings();
+  const storedApiBase = settings && typeof settings.apiBase === 'string' ? normalizeApiBase(settings.apiBase) : '';
+  const storedApiKey = settings && typeof settings.apiKey === 'string' ? settings.apiKey.trim() : null;
+  return {
+    ...base,
+    apiBase: storedApiBase || base.apiBase,
+    apiKey: storedApiKey !== null ? storedApiKey : base.apiKey
+  };
 }
 
 async function saveSettings(message) {
+  const apiBase = normalizeApiBase(message?.apiBase);
+  if (!apiBase) {
+    return { ok: false, error: '服务器地址格式不正确（需以 http:// 或 https:// 开头）' };
+  }
   const apiKey = String(message?.apiKey ?? '').trim();
   if (apiKey && !/^mk_live_[A-Za-z0-9_-]+$/.test(apiKey)) {
     return { ok: false, error: 'API Key 格式不正确（应以 mk_live_ 开头）' };
   }
-  await chrome.storage.local.set({ [SETTINGS_KEY]: { apiKey } });
-  return { ok: true, apiKey };
+  await chrome.storage.local.set({ [SETTINGS_KEY]: { apiBase, apiKey } });
+  return { ok: true, apiBase, apiKey };
 }
 
 function extractApiMessage(payload, fallbackText = '', status = 0) {

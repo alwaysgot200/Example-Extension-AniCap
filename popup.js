@@ -12,6 +12,7 @@
   const openSettingsBtn = $('openSettings');
   const settingsModal = $('settingsModal');
   const apiKeyInput = $('apiKeyInput');
+  const apiBaseInput = $('apiBaseInput');
   const serverUrlEl = $('serverUrl');
   const settingsStatus = $('settingsStatus');
   const openServerLinkBtn = $('openServerLink');
@@ -129,7 +130,7 @@
   }
 
   function serverKeyManageUrl(apiBase) {
-    const base = String(apiBase || '').trim().replace(/\/+$/, '');
+    let base = String(apiBase || '').trim().replace(/\/+$/, '').replace(/\/api\/v1$/i, '');
     if (!/^https?:\/\//i.test(base)) return '';
     return `${base}/admin/api-key/manage`;
   }
@@ -140,13 +141,13 @@
     try {
       const config = await refreshActiveConfig();
       apiKeyInput.value = config?.apiKey || '';
-      serverUrlEl.textContent = config?.apiBase || '未配置';
-      serverUrlEl.title = config?.apiBase || '';
+      apiBaseInput.value = config?.apiBase || '';
     } catch {
       apiKeyInput.value = activeConfig.apiKey || '';
-      serverUrlEl.textContent = activeConfig.apiBase || '未配置';
-      serverUrlEl.title = activeConfig.apiBase || '';
+      apiBaseInput.value = activeConfig.apiBase || '';
     }
+    serverUrlEl.textContent = apiBaseInput.value || '未配置';
+    serverUrlEl.title = apiBaseInput.value || '';
     apiKeyInput.focus();
     apiKeyInput.select();
   }
@@ -166,8 +167,14 @@
     if (event.key === 'Escape' && !settingsModal.hidden) closeSettingsModal();
   });
 
+  apiBaseInput.addEventListener('input', () => {
+    const preview = apiBaseInput.value.trim() || '未配置';
+    serverUrlEl.textContent = preview;
+    serverUrlEl.title = preview;
+  });
+
   openServerLinkBtn.addEventListener('click', async () => {
-    const url = serverKeyManageUrl(activeConfig.apiBase);
+    const url = serverKeyManageUrl(apiBaseInput.value || activeConfig.apiBase);
     if (!url) {
       setSettingsStatus('服务器地址无效，无法打开密钥管理页面', 'err');
       return;
@@ -180,16 +187,19 @@
   });
 
   $('saveSettings').addEventListener('click', async () => {
+    const apiBase = apiBaseInput.value.trim();
     const apiKey = apiKeyInput.value.trim();
     try {
-      const res = await send({ type: 'SAVE_SETTINGS', apiKey });
+      const res = await send({ type: 'SAVE_SETTINGS', apiBase, apiKey });
       if (!res?.ok) {
         setSettingsStatus(res?.error || '保存失败', 'err');
         return;
       }
+      activeConfig.apiBase = res.apiBase || '';
       activeConfig.apiKey = res.apiKey || '';
       closeSettingsModal();
-      setStatus(apiKey ? '设置已保存' : '已清空 API Key，请填写后再使用', apiKey ? 'ok' : '');
+      loadEnvInfo();
+      setStatus(apiKey ? '设置已保存' : '设置已保存（API Key 为空，请填写后再使用）', apiKey ? 'ok' : '');
     } catch (err) {
       setSettingsStatus(`保存失败：${err?.message || err}`, 'err');
     }
