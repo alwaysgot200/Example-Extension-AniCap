@@ -1,0 +1,40 @@
+{
+  "manifest_version": 3,
+  "name": "增值税发票批量查验助手（AniCap）",
+  "version": "0.5.0",
+  "description": "批量自动化发票查验：支持多个 PDF/OFD 导入查验与 Excel 逐条查验，自动识别验证码、保存错误图片、正确发票整标签截图并生成可下载报告。",
+  "icons": {
+    "16": "assets/icons/icon16.png",
+    "32": "assets/icons/icon32.png",
+    "48": "assets/icons/icon48.png",
+    "128": "assets/icons/icon128.png"
+  },
+  "action": {
+    "default_title": "增值税发票批量查验助手（AniCap）",
+    "default_icon": {
+      "16": "assets/icons/icon16.png",
+      "32": "assets/icons/icon32.png",
+      "48": "assets/icons/icon48.png",
+      "128": "assets/icons/icon128.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://inv-veri.chinatax.gov.cn/*", "http://inv-veri.chinatax.gov.cn/*"],
+      "js": ["vendor/xlsx.full.min.js", "content.js"],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ],
+  "permissions": ["downloads", "storage"],
+  "host_permissions": [
+    "<all_urls>",
+    "https://inv-veri.chinatax.gov.cn/*",
+    "http://inv-veri.chinatax.gov.cn/*",
+    "http://192.168.1.27/*",
+    "https://rpa.80fafa.com/*"
+  ]
+}

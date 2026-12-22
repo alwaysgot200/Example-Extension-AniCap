@@ -1,0 +1,11 @@
+{
+  "_note": "开发环境配置：调用 192.168.1.27 的公开模型测试端点（无需 API Key）；apiKey 字段保留用于兼容统一配置结构",
+  "env": "development",
+  "apiBase": "http://192.168.1.27",
+  "apiKey": "",
+  "authHeader": "X-Api-Key",
+  "solveMode": "test",
+  "solvePath": "/api/v1/captcha/models/CT-0001/test",
+  "modelCode": "CT-0001",
+  "typeHint": "text"
+}

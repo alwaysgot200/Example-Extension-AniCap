@@ -1,0 +1,120 @@
+name: Build Production Extension
+
+# 独立扩展仓库 CI：
+#   - push vX.Y.Z tag 或手动 Run workflow 时触发；
+#   - 通过 Actions Secret SECRETS_REPO_PAT 稀疏拉取私有 alwaysgot200/Secrets 仓的 ci/AnitCap-deploy.env；
+#   - 运行 scripts/gen-prod-config.mjs 自动生成 config/prod.json（PTA_KEY 不入代码库、不打印明文）；
+#   - 校验脚本/清单/配置后打包扩展 zip，上传到本工作流 Artifact。
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-prod-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout extension
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Checkout Secrets store
+        uses: actions/checkout@v4
+        with:
+          repository: alwaysgot200/Secrets
+          ref: main
+          token: ${{ secrets.SECRETS_REPO_PAT }}
+          path: secrets-store
+          sparse-checkout: ci
+
+      - name: Resolve version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            TAG="${GITHUB_REF_NAME}"
+            if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::tag '$TAG' 必须是 vX.Y.Z 形式"
+              exit 1
+            fi
+            VERSION="${TAG#v}"
+          else
+            VERSION=$(node -p "require('./manifest.json').version")
+            TAG="v${VERSION}"
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "::notice::build $TAG"
+
+      - name: Generate production config
+        shell: bash
+        run: |
+          set -euo pipefail
+          ENV_FILE="secrets-store/ci/AnitCap-deploy.env"
+          if [ ! -f "$ENV_FILE" ]; then
+            echo "::error::Secrets 仓缺少 ci/AnitCap-deploy.env"
+            exit 1
+          fi
+          node scripts/gen-prod-config.mjs --env-file "$ENV_FILE" --out config/prod.json
+
+      - name: Validate extension and generated config
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --check background.js
+          node --check content.js
+          node - <<'NODE'
+          const fs = require('fs');
+          const manifest = JSON.parse(fs.readFileSync('manifest.json', 'utf8'));
+          const config = JSON.parse(fs.readFileSync('config/prod.json', 'utf8'));
+          if (config.env !== 'production') throw new Error('config env must be production');
+          if (!/^https:\/\//.test(config.apiBase)) throw new Error('apiBase must be https');
+          if (!/^mk_live_[A-Za-z0-9_-]+$/.test(config.apiKey || '')) throw new Error('invalid PTA_KEY');
+          if (config.solveMode !== 'solve' || !config.solvePath.includes('/solve')) throw new Error('solve config invalid');
+          if (!manifest.icons || !manifest.action) throw new Error('manifest icons/action missing');
+          console.log(`validated manifest v${manifest.version}; env=${config.env}; apiBase=${config.apiBase}`);
+          NODE
+
+      - name: Pin manifest version to tag
+        shell: bash
+        run: |
+          set -euo pipefail
+          node -e "
+          const fs = require('fs');
+          const m = JSON.parse(fs.readFileSync('manifest.json', 'utf8'));
+          m.version = '${{ steps.version.outputs.version }}';
+          fs.writeFileSync('manifest.json', JSON.stringify(m, null, 2) + '\n');
+          console.log('pinned manifest version', m.version);
+          "
+
+      - name: Package extension
+        shell: bash
+        run: |
+          set -euo pipefail
+          STAGE="dist/AniCap"
+          rm -rf dist
+          mkdir -p "$STAGE"
+          cp manifest.json background.js content.js README.md "$STAGE/"
+          cp -r assets vendor config "$STAGE/"
+          (cd dist && zip -qr "AniCap-${{ steps.version.outputs.tag }}.zip" AniCap)
+          ls -lh "dist/AniCap-${{ steps.version.outputs.tag }}.zip"
+
+      - name: Upload production package
+        uses: actions/upload-artifact@v4
+        with:
+          name: AniCap-${{ steps.version.outputs.tag }}-prod
+          path: dist/AniCap-${{ steps.version.outputs.tag }}.zip
+          retention-days: 7
