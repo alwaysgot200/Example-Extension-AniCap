@@ -842,6 +842,9 @@
           invoiceNo: task.fphm,
           source: task.sourceRef
         });
+        if (solved.fatal) {
+          throw makeBatchAbort(solved.error || '打码服务异常');
+        }
         consecutiveCaptchaFailures += 1;
         if (consecutiveCaptchaFailures >= MAX_CONSECUTIVE_CAPTCHA_FAILURES) {
           throw makeBatchAbort(

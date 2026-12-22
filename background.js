@@ -1,8 +1,8 @@
 /**
  * AniCap 批量自动化发票查验后台：
  *   1. 按 config/prod.json（CI 生成）→ config/dev.json 顺序加载环境配置，
- *      代理调用验证码 API（开发：192.168.1.27 测试端点；生产：rpa.80fafa.com solve + PTA Key），
- *      避免 https 页面混合内容拦截；
+ *      统一调用正式验证码 API（POST /api/v1/captcha/solve，X-Api-Key 鉴权、按次扣积分），
+ *      避免 https 页面混合内容拦截；启动前先校验 Key 与积分余额；
  *   2. 提交识别前把验证码图片按「颜色参数_时间码.png」临时保存到
  *      下载目录/AniCap-captcha/tmp/；
  *   3. 验证码失败（捕捉到错误 toast）时，把该图片与错误信息归档到固定目录
@@ -28,16 +28,19 @@ const DEFAULT_CONFIG = {
   apiBase: 'http://192.168.1.27',
   apiKey: '',
   authHeader: 'X-Api-Key',
-  solveMode: 'test',
-  solvePath: '/api/v1/captcha/models/CT-0001/test',
+  solveMode: 'solve',
+  solvePath: '/api/v1/captcha/solve',
   modelCode: 'CT-0001',
   typeHint: 'text'
 };
+const SOLVE_COST_POINTS = 50;
 let activeConfig = null;
 
 function normalizeConfig(raw) {
   if (!raw || typeof raw !== 'object') return null;
-  const apiBase = String(raw.apiBase || raw.apiUrl || raw.API_URL || '').trim().replace(/\/+$/, '');
+  let apiBase = String(raw.apiBase || raw.apiUrl || raw.API_URL || '').trim().replace(/\/+$/, '');
+  // 允许配置写网关根地址或带 /api/v1；统一成根地址，避免与 solvePath 重复拼接
+  apiBase = apiBase.replace(/\/api\/v1$/i, '');
   if (!apiBase) return null;
   const apiKey = String(raw.apiKey || raw.apiKeyValue || '').trim();
   // 仓库内生产模板以 __PTA_KEY__ 占位，未注入真实密钥时自动回退开发配置
@@ -78,11 +81,117 @@ async function loadConfig() {
   return activeConfig;
 }
 
+function extractApiMessage(payload, fallbackText = '', status = 0) {
+  return String(
+    payload?.message ||
+      payload?.msg ||
+      payload?.error ||
+      payload?.data?.message ||
+      payload?.detail?.message ||
+      fallbackText.slice(0, 300) ||
+      `HTTP ${status}`
+  );
+}
+
+function mapApiStatusError(status, message) {
+  const detail = message && message !== `HTTP ${status}` ? `（${message}）` : '';
+  if (status === 401) {
+    return { fatal: true, code: 'INVALID_API_KEY', error: `API Key 缺失或无效，请到平台「API Key 管理」重新生成/轮换${detail}` };
+  }
+  if (status === 402) {
+    return { fatal: true, code: 'INSUFFICIENT_POINTS', error: `积分不足，请充值后再试${detail}` };
+  }
+  if (status === 403) {
+    return { fatal: true, code: 'FORBIDDEN_API_KEY', error: `API Key 无效、已过期、已禁用、缺少权限或未开通打码器产品，请到平台「API Key 管理」核对或重新生成${detail}` };
+  }
+  if (status === 429) {
+    return { fatal: true, code: 'RATE_LIMITED', error: `打码接口调用过于频繁或并发超限，请稍后重试${detail}` };
+  }
+  if (status >= 500) {
+    return { fatal: true, code: 'SERVICE_UNAVAILABLE', error: `打码服务暂时不可用，请稍后重试${detail}` };
+  }
+  return { fatal: status !== 422 && status !== 409, code: String(status), error: message || `HTTP ${status}` };
+}
+
+async function fetchApi(url, options, timeoutMs = 15000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function verifyApiKey(config) {
+  if (!config?.apiKey || config.apiKey.startsWith('__')) {
+    return {
+      ok: false,
+      code: 'NO_API_KEY',
+      error: '未配置 API Key：请登录平台 → 打码器管理 → API Key 管理，创建或轮换密钥后更新扩展配置'
+    };
+  }
+  const url = `${config.apiBase}/api/v1/captcha/verify-key`;
+  let resp;
+  try {
+    resp = await fetchApi(
+      url,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          [config.authHeader || 'X-Api-Key']: config.apiKey
+        },
+        body: '{}'
+      },
+      10000
+    );
+  } catch (err) {
+    const reason = err?.name === 'AbortError' ? '请求超时' : '网络不通或服务器不可达';
+    return {
+      ok: false,
+      code: 'NETWORK_ERROR',
+      error: `无法连接打码服务（${reason}）：请检查网络与 API 地址后重试`
+    };
+  }
+  const text = await resp.text();
+  let payload = null;
+  try {
+    payload = text ? JSON.parse(text) : null;
+  } catch {
+    // 非 JSON 响应保留原文
+  }
+  if (!resp.ok) {
+    const mapped = mapApiStatusError(resp.status, extractApiMessage(payload, text, resp.status));
+    return { ok: false, ...mapped };
+  }
+  const data = payload?.data && typeof payload.data === 'object' ? payload.data : payload;
+  if (data?.ok === false) {
+    return { ok: false, code: 'INVALID_API_KEY', error: 'API Key 校验失败，请到平台「API Key 管理」重新生成/轮换' };
+  }
+  const balance = Number(data?.points_balance);
+  if (Number.isFinite(balance) && balance < SOLVE_COST_POINTS) {
+    return {
+      ok: false,
+      code: 'INSUFFICIENT_POINTS',
+      error: `积分不足：当前余额 ${balance} 积分，单次识别需要 ${SOLVE_COST_POINTS} 积分，请充值后再试`
+    };
+  }
+  return { ok: true, balance: Number.isFinite(balance) ? balance : null, cost: SOLVE_COST_POINTS };
+}
+
 async function solveCaptcha(imageB64, color) {
   const config = await loadConfig();
+  if (!config.apiKey || config.apiKey.startsWith('__')) {
+    return {
+      ok: false,
+      fatal: true,
+      code: 'NO_API_KEY',
+      error: '未配置 API Key：请登录平台 → 打码器管理 → API Key 管理，创建或轮换密钥后更新扩展配置'
+    };
+  }
   const url = `${config.apiBase}${config.solvePath}`;
-  const headers = { 'Content-Type': 'application/json' };
-  if (config.apiKey) headers[config.authHeader || 'X-Api-Key'] = config.apiKey;
+  const headers = { 'Content-Type': 'application/json', [config.authHeader || 'X-Api-Key']: config.apiKey };
   const isSolve = config.solveMode === 'solve' || config.solvePath.includes('/solve');
   const body = isSolve
     ? {
@@ -95,11 +204,18 @@ async function solveCaptcha(imageB64, color) {
         image_b64: sanitizeBase64(imageB64),
         options: { color: color || 'black' }
       };
-  const resp = await fetch(url, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(body)
-  });
+  let resp;
+  try {
+    resp = await fetchApi(url, { method: 'POST', headers, body: JSON.stringify(body) }, 20000);
+  } catch (err) {
+    const reason = err?.name === 'AbortError' ? '请求超时' : '网络不通或服务器不可达';
+    return {
+      ok: false,
+      fatal: true,
+      code: 'NETWORK_ERROR',
+      error: `无法连接打码服务（${reason}）：请检查网络与 API 地址后重试`
+    };
+  }
   const text = await resp.text();
   let payload = null;
   try {
@@ -108,21 +224,14 @@ async function solveCaptcha(imageB64, color) {
     // 非 JSON 响应保留原文，便于排障
   }
   if (!resp.ok) {
-    const message =
-      payload?.message ||
-      payload?.msg ||
-      payload?.error ||
-      payload?.data?.message ||
-      payload?.detail?.message ||
-      text.slice(0, 300) ||
-      `HTTP ${resp.status}`;
-    return { ok: false, error: String(message), status: resp.status, raw: payload };
+    const mapped = mapApiStatusError(resp.status, extractApiMessage(payload, text, resp.status));
+    return { ok: false, status: resp.status, ...mapped, raw: payload };
   }
   const result = payload?.data?.result ?? payload?.result ?? payload?.data ?? payload;
   const answer = result?.answer ?? {};
   const answerText = String(answer.text ?? result?.text ?? '').trim();
   if (!answerText) {
-    return { ok: false, error: 'API 未返回识别文字', raw: payload };
+    return { ok: false, fatal: false, error: 'API 未返回识别文字', raw: payload };
   }
   return {
     ok: true,
@@ -578,6 +687,11 @@ async function startBatchJob(message) {
       return { ok: false, error: '已有查验任务正在进行，请等待完成或关闭官网标签后重试' };
     }
     await clearActiveJob();
+  }
+  const config = await loadConfig();
+  const preflight = await verifyApiKey(config);
+  if (!preflight.ok) {
+    return { ok: false, error: preflight.error, code: preflight.code };
   }
   const jobId = `anicap-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const startedAt = new Date().toISOString();

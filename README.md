@@ -22,33 +22,51 @@
 
 ## 环境配置
 
-扩展后台按 `config/prod.json` → `config/dev.json` 顺序加载配置：
+扩展后台按 `config/prod.json` → `config/dev.json` 顺序加载配置；开发与生产**统一走正式 API**：
 
 | 文件 | 环境 | API 地址 | 调用方式 |
 | --- | --- | --- | --- |
-| `config/dev.json` | 开发 | `http://192.168.1.27` | `POST /api/v1/captcha/models/CT-0001/test`（公开测试端点，无需 API Key） |
-| `config/prod.json` | 生产 | `https://rpa.80fafa.com/api/v1` | `POST /api/v1/captcha/solve`，`X-Api-Key`（PTA 专用 Key） |
+| `config/dev.json` | 开发 | `http://192.168.1.27` | `POST /api/v1/captcha/solve`，`X-Api-Key`（开发 Key，按次扣积分） |
+| `config/prod.json` | 生产 | `https://rpa.80fafa.com` | `POST /api/v1/captcha/solve`，`X-Api-Key`（PTA 专用 Key，按次扣积分） |
 
-- 仓库中的 `config/prod.json` 只是模板（`apiKey` 为 `__PTA_KEY__`）；未注入真实密钥时后台自动回退到开发配置。
-- 生产环境真实 `config/prod.json` 由 GitHub Actions 生成，**不提交到代码库**。
-- 生产密钥保存在私有 Secrets 仓 `alwaysgot200/Secrets` 的 `ci/AnitCap-deploy.env`：
-  - `API_URL=https://rpa.80fafa.com/api/v1`
-  - `PTA_KEY=mk_live_...`（生产专用 API Key，scope `captcha:solve,captcha:balance`）
+- 仓库中的 `config/dev.json` 与 `config/prod.json` 都只是模板，`apiKey` 为空或 `__PTA_KEY__`，**不提交真实密钥**。
+- 启动批量任务前会先调用 `POST /api/v1/captcha/verify-key` 预检：
+  - 未配置 Key → 提示到平台「打码器管理 → API Key 管理」创建/轮换；
+  - Key 无效/过期/禁用/未开通产品 → 提示重新生成或核对权限；
+  - 积分不足（低于 50）→ 提示充值；
+  - 网络不通/超时 → 提示检查网络与 API 地址。
+- 识别过程中遇到 401/402/403/429/5xx 或网络错误会立即中止整批并在结果窗口说明原因，不会无意义重试 10 次；单张验证码失败（如 422 图片问题）才按原逻辑归档重试。
+- 真实密钥保存在私有 Secrets 仓 `alwaysgot200/Secrets` 的 `ci/AnitCap-deploy.env`：
+  - 生产：`API_URL=https://rpa.80fafa.com/api/v1`、`PTA_KEY=mk_live_...`
+  - 开发：`DEV_API_BASE=http://192.168.1.27`、`DEV_API_KEY=mk_live_...`
+
+## 平台 API Key 管理入口
+
+登录平台后进入 **打码器管理 → 密钥管理**（路由 `/api-key/manage`）：
+
+- 「新建」为当前账号生成 API Key（明文仅创建时展示一次）；
+- 「轮换」重新生成新 Key，旧 Key 立即失效；
+- 支持禁用/启用、删除、设置 scope（求解需 `captcha:solve`，查余额/请求状态需 `captcha:read`）；
+- 「用量记录」可查每次调用的扣费/退款流水；「使用说明」提供接口文档与示例。
 
 ## 本地开发
 
+```powershell
+# 从 Secrets 注入 DEV_API_KEY 生成开发测试包（config/dev.json 模板保持无密钥）
+node scripts/build-dev.mjs --env-file d:/work/Secrets/ci/AnitCap-deploy.env
+```
+
 1. 在 Chrome 打开 `chrome://extensions`，开启「开发者模式」。
-2. 点击「加载已解压的扩展程序」，选择本目录。
-3. 打开 `https://inv-veri.chinatax.gov.cn/fpcygzfw/national-invoice-check`，点击悬浮球或工具栏图标打开面板。
-4. 开发模式直接使用 `config/dev.json`（192.168.1.27）。
+2. 点击「加载已解压的扩展程序」，选择 `dist/AniCap-dev`（或解压 `dist/AniCap-vX.Y.Z-dev.zip`）。
+3. 点击浏览器工具栏扩展图标打开面板，选择 PDF/OFD 或 Excel 开始查验。
 
 ## 生产构建（GitHub Actions）
 
 工作流：`.github/workflows/build-prod.yml`
 
-- 触发：推送 `vX.Y.Z` tag，或在 Actions 页面手动 Run workflow。
+- 触发：推送 `vX.Y.Z` tag（自动创建 GitHub Release 并上传 `AniCap-vX.Y.Z.zip`），或在 Actions 页面手动 Run workflow（只上传 Artifact）。
 - 读取本仓 Actions Secret `SECRETS_REPO_PAT`（只读私有 Secrets 仓），稀疏拉取 `ci/AnitCap-deploy.env`。
-- 执行 `node scripts/gen-prod-config.mjs --env-file secrets-store/ci/AnitCap-deploy.env --out config/prod.json` 生成生产配置。
+- 执行 `node scripts/gen-prod-config.mjs --env-file secrets-store/ci/AnitCap-deploy.env --out config/prod.json` 生成生产配置（自动去掉 `API_URL` 末尾 `/api/v1`，避免与 `solvePath` 重复）。
 - 校验后按 tag 固定 `manifest.json` 版本，打包 `dist/AniCap-vX.Y.Z.zip` 并上传 Artifact（保留 7 天）。
 
 本地生成生产配置（需要 Secrets 仓权限）：
@@ -70,6 +88,7 @@ content.js             官网页面自动化：导入解析、Excel 解析、填
 config/dev.json        开发环境配置（入库）
 config/prod.json       生产环境配置模板（CI 注入覆盖）
 scripts/gen-prod-config.mjs  从 Secrets env 生成生产配置
+scripts/build-dev.mjs        从 Secrets 注入开发 Key 生成 dist/AniCap-dev 与开发 zip
 assets/                图标与 Excel 模板
 vendor/                SheetJS（Excel 解析）
 .github/workflows/     生产构建 CI

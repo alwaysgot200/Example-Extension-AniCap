@@ -1,7 +1,7 @@
 {
   "_note": "生产环境配置模板：apiKey 由 GitHub Actions 从私有 Secrets 仓 ci/AnitCap-deploy.env 的 PTA_KEY 注入并覆盖本文件，严禁提交真实密钥",
   "env": "production",
-  "apiBase": "https://rpa.80fafa.com/api/v1",
+  "apiBase": "https://rpa.80fafa.com",
   "apiKey": "__PTA_KEY__",
   "authHeader": "X-Api-Key",
   "solveMode": "solve",

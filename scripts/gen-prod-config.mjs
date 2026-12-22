@@ -38,7 +38,7 @@ function loadEnvFile(file) {
 
 const args = parseArgs(process.argv.slice(2));
 const env = args.envFile ? loadEnvFile(args.envFile) : process.env;
-const apiBase = String(env.API_URL || '').trim().replace(/\/+$/, '');
+let apiBase = String(env.API_URL || '').trim().replace(/\/+$/, '');
 const ptaKey = String(env.PTA_KEY || '').trim();
 
 if (!apiBase) {
@@ -49,6 +49,8 @@ if (!/^https:\/\//i.test(apiBase)) {
   console.error('生产 API_URL 必须使用 https://');
   process.exit(1);
 }
+// API_URL 允许写成网关根地址或带 /api/v1；统一去掉 /api/v1，避免与 solvePath 重复拼接
+apiBase = apiBase.replace(/\/api\/v1$/i, '');
 if (!ptaKey || ptaKey.startsWith('__')) {
   console.error('缺少有效 PTA_KEY（请检查 Secrets 仓 ci/AnitCap-deploy.env）');
   process.exit(1);
