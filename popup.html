@@ -22,6 +22,12 @@
           <div class="title">批量自动化发票查验</div>
           <div class="sub" id="envInfo">正在读取环境配置…</div>
         </div>
+        <button class="icon-btn" id="openSettings" type="button" title="设置" aria-label="设置">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M12 8.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8Z" stroke="currentColor" stroke-width="1.7"/>
+            <path d="M19.2 13.2a7.7 7.7 0 0 0 0-2.4l1.7-1.3-1.8-3.1-2 .8a7.5 7.5 0 0 0-2-1.2L14.8 4h-3.6l-.3 2a7.5 7.5 0 0 0-2 1.2l-2-.8-1.8 3.1 1.7 1.3a7.7 7.7 0 0 0 0 2.4l-1.7 1.3 1.8 3.1 2-.8a7.5 7.5 0 0 0 2 1.2l.3 2h3.6l.3-2a7.5 7.5 0 0 0 2-1.2l2 .8 1.8-3.1-1.7-1.3Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+          </svg>
+        </button>
       </header>
 
       <main class="body">
@@ -52,6 +58,36 @@
           <button class="btn primary" id="startBtn" type="button" disabled>开始查验</button>
         </div>
       </main>
+    </div>
+
+    <div class="modal-mask" id="settingsModal" hidden>
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+        <div class="modal-head">
+          <div class="modal-title" id="settingsTitle">设置</div>
+          <button class="icon-btn" id="closeSettings" type="button" title="关闭" aria-label="关闭">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="m6.5 6.5 11 11M17.5 6.5l-11 11" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
+            </svg>
+          </button>
+        </div>
+        <div class="modal-body">
+          <label class="field-label" for="apiKeyInput">API-KEY</label>
+          <input class="field-input" id="apiKeyInput" type="text" placeholder="请输入 API Key（mk_live_...）" autocomplete="off" spellcheck="false" />
+          <div class="field-hint">配置文件中已提供 API Key 时会自动填入；为空时请手动输入后保存。</div>
+          <div class="server-row">
+            <div class="server-info">
+              <div class="field-label">服务器</div>
+              <div class="server-url" id="serverUrl">—</div>
+            </div>
+            <button class="btn secondary" id="openServerLink" type="button">服务器密钥管理</button>
+          </div>
+          <div class="modal-status" id="settingsStatus" hidden></div>
+        </div>
+        <div class="modal-foot">
+          <button class="btn secondary" id="cancelSettings" type="button">取消</button>
+          <button class="btn primary" id="saveSettings" type="button">保存</button>
+        </div>
+      </div>
     </div>
     <script src="popup.js"></script>
   </body>

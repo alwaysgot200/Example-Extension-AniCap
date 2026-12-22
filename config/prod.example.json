@@ -1,0 +1,11 @@
+{
+  "_note": "生产环境配置模板（入库，不含密钥）：CI 从私有 Secrets 仓 ci/AnitCap-deploy.env 读取 API_BASE / API_KEY 生成 config/prod.json；apiKey 留空时由用户在扩展「设置」中手动填写",
+  "env": "production",
+  "apiBase": "https://rpa.80fafa.com",
+  "apiKey": "",
+  "authHeader": "X-Api-Key",
+  "solveMode": "solve",
+  "solvePath": "/api/v1/captcha/solve",
+  "modelCode": "CT-0001",
+  "typeHint": "text"
+}

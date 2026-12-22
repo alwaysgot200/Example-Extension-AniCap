@@ -9,12 +9,19 @@
   const startBtn = $('startBtn');
   const statusBox = $('statusBox');
   const envInfo = $('envInfo');
+  const openSettingsBtn = $('openSettings');
+  const settingsModal = $('settingsModal');
+  const apiKeyInput = $('apiKeyInput');
+  const serverUrlEl = $('serverUrl');
+  const settingsStatus = $('settingsStatus');
+  const openServerLinkBtn = $('openServerLink');
 
   let selectedMode = '';
   let pdfFiles = [];
   let excelFile = null;
   let busy = false;
   let jobRunning = false;
+  let activeConfig = { env: '', apiBase: '', apiKey: '' };
 
   function send(message) {
     return new Promise((resolve, reject) => {
@@ -92,21 +99,101 @@
     }
   }
 
+  async function refreshActiveConfig() {
+    const res = await send({ type: 'GET_ACTIVE_CONFIG' });
+    if (!res?.ok) return null;
+    activeConfig = { env: res.env || '', apiBase: res.apiBase || '', apiKey: res.apiKey || '' };
+    return activeConfig;
+  }
+
   async function loadEnvInfo() {
     try {
-      const res = await send({ type: 'GET_ACTIVE_CONFIG' });
-      if (!res?.ok) return;
-      let host = res.apiBase || '';
+      const config = await refreshActiveConfig();
+      if (!config) return;
+      let host = config.apiBase || '';
       try {
-        host = new URL(res.apiBase).host || host;
+        host = new URL(config.apiBase).host || host;
       } catch {
         // 保留原始地址
       }
-      envInfo.textContent = `${res.env === 'production' ? '生产环境' : '开发环境'} · ${host}`;
+      envInfo.textContent = `${config.env === 'production' ? '生产环境' : '开发环境'} · ${host}`;
     } catch {
       envInfo.textContent = '环境配置读取失败';
     }
   }
+
+  function setSettingsStatus(text, kind = '') {
+    settingsStatus.textContent = text || '';
+    settingsStatus.className = `modal-status${kind ? ' ' + kind : ''}`;
+    settingsStatus.hidden = !text;
+  }
+
+  function serverKeyManageUrl(apiBase) {
+    const base = String(apiBase || '').trim().replace(/\/+$/, '');
+    if (!/^https?:\/\//i.test(base)) return '';
+    return `${base}/admin/api-key/manage`;
+  }
+
+  async function openSettingsModal() {
+    setSettingsStatus('');
+    settingsModal.hidden = false;
+    try {
+      const config = await refreshActiveConfig();
+      apiKeyInput.value = config?.apiKey || '';
+      serverUrlEl.textContent = config?.apiBase || '未配置';
+      serverUrlEl.title = config?.apiBase || '';
+    } catch {
+      apiKeyInput.value = activeConfig.apiKey || '';
+      serverUrlEl.textContent = activeConfig.apiBase || '未配置';
+      serverUrlEl.title = activeConfig.apiBase || '';
+    }
+    apiKeyInput.focus();
+    apiKeyInput.select();
+  }
+
+  function closeSettingsModal() {
+    settingsModal.hidden = true;
+    setSettingsStatus('');
+  }
+
+  openSettingsBtn.addEventListener('click', openSettingsModal);
+  $('closeSettings').addEventListener('click', closeSettingsModal);
+  $('cancelSettings').addEventListener('click', closeSettingsModal);
+  settingsModal.addEventListener('click', event => {
+    if (event.target === settingsModal) closeSettingsModal();
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !settingsModal.hidden) closeSettingsModal();
+  });
+
+  openServerLinkBtn.addEventListener('click', async () => {
+    const url = serverKeyManageUrl(activeConfig.apiBase);
+    if (!url) {
+      setSettingsStatus('服务器地址无效，无法打开密钥管理页面', 'err');
+      return;
+    }
+    try {
+      await chrome.tabs.create({ url });
+    } catch {
+      window.open(url, '_blank');
+    }
+  });
+
+  $('saveSettings').addEventListener('click', async () => {
+    const apiKey = apiKeyInput.value.trim();
+    try {
+      const res = await send({ type: 'SAVE_SETTINGS', apiKey });
+      if (!res?.ok) {
+        setSettingsStatus(res?.error || '保存失败', 'err');
+        return;
+      }
+      activeConfig.apiKey = res.apiKey || '';
+      closeSettingsModal();
+      setStatus(apiKey ? '设置已保存' : '已清空 API Key，请填写后再使用', apiKey ? 'ok' : '');
+    } catch (err) {
+      setSettingsStatus(`保存失败：${err?.message || err}`, 'err');
+    }
+  });
 
   $('pickPdf').addEventListener('click', () => pdfInput.click());
   $('pickExcel').addEventListener('click', () => excelInput.click());

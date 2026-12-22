@@ -3,12 +3,14 @@
  * 生成本地开发测试包（dist/AniCap-dev + dist/AniCap-vX.Y.Z-dev.zip）。
  *
  * 开发环境同样走正式 API：POST /api/v1/captcha/solve，X-Api-Key 鉴权、每次扣积分。
- * 真实 DEV_API_KEY 从 Secrets 仓 backup/AnitCap-dev.env（或环境变量）读取并写入 dist，
+ * 开发/生产使用同一套变量名：API_BASE / API_URL / API_KEY；环境由 config/dev.json 决定。
+ * API_KEY 可留空（留空时由用户在扩展「设置」中手动填写）。
+ * 真实 API_KEY 从 Secrets 仓 backup/AnitCap-dev.env（或环境变量）读取并写入 dist，
  * 仓库内 config/dev.example.json 仅为模板；本地 config/dev.json 已被 .gitignore 忽略。
  *
  * 用法：
  *   node scripts/build-dev.mjs --env-file d:/work/Secrets/backup/AnitCap-dev.env
- *   或设置环境变量 DEV_API_KEY / DEV_API_BASE 后直接运行。
+ *   或设置环境变量 API_KEY / API_BASE 后直接运行。
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -49,20 +51,20 @@ const envFile =
   (fs.existsSync('d:/work/Secrets/backup/AnitCap-dev.env') ? 'd:/work/Secrets/backup/AnitCap-dev.env' : '');
 const env = envFile && fs.existsSync(envFile) ? loadEnvFile(envFile) : process.env;
 
-let apiBase = String(env.DEV_API_BASE || env.DEV_API_URL || '').trim().replace(/\/+$/, '');
+let apiBase = String(env.API_BASE || '').trim().replace(/\/+$/, '');
 apiBase = apiBase.replace(/\/api\/v1$/i, '');
-const apiKey = String(env.DEV_API_KEY || '').trim();
+const apiKey = String(env.API_KEY || '').trim();
 
 if (!apiBase) {
-  console.error('缺少 DEV_API_BASE / DEV_API_URL（请检查 Secrets 仓 backup/AnitCap-dev.env，或通过 --env-file 指定）');
+  console.error('缺少 API_BASE（请检查 Secrets 仓 backup/AnitCap-dev.env，或通过 --env-file 指定）');
   process.exit(1);
 }
 if (!/^https?:\/\//i.test(apiBase)) {
-  console.error('DEV_API_BASE 必须以 http:// 或 https:// 开头');
+  console.error('API_BASE 必须以 http:// 或 https:// 开头');
   process.exit(1);
 }
-if (!/^mk_live_[A-Za-z0-9_-]+$/.test(apiKey)) {
-  console.error('缺少有效 DEV_API_KEY（应以 mk_live_ 开头，请检查 Secrets 仓 backup/AnitCap-dev.env）');
+if (apiKey && !/^mk_live_[A-Za-z0-9_-]+$/.test(apiKey)) {
+  console.error('API_KEY 格式不正确（应以 mk_live_ 开头，请检查 Secrets 仓 backup/AnitCap-dev.env）');
   process.exit(1);
 }
 
@@ -95,7 +97,7 @@ for (const name of [
 ]) {
   fs.copyFileSync(path.join(ROOT, name), path.join(stage, name));
 }
-for (const dir of ['assets', 'vendor', 'config']) {
+for (const dir of ['assets', 'vendor']) {
   fs.cpSync(path.join(ROOT, dir), path.join(stage, dir), { recursive: true });
 }
 fs.writeFileSync(path.join(stage, 'config/dev.json'), `${JSON.stringify(devConfig, null, 2)}\n`, 'utf8');
@@ -109,5 +111,9 @@ execFileSync('powershell.exe', ['-NoProfile', '-Command', `Compress-Archive -Pat
   stdio: 'inherit'
 });
 
-console.log(`已生成开发配置：dist/AniCap-dev/config/dev.json（env=development apiBase=${apiBase} key=${apiKey.slice(0, 12)}***）`);
+console.log(
+  `已生成开发配置：dist/AniCap-dev/config/dev.json（env=development apiBase=${apiBase} key=${
+    apiKey ? `${apiKey.slice(0, 12)}***` : '空（用户手动填写）'
+  }）`
+);
 console.log(`已生成开发测试包：dist/${zipName}`);

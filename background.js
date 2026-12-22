@@ -1,8 +1,9 @@
 /**
  * AniCap 批量自动化发票查验后台：
- *   1. 按 config/prod.json（CI 生成）→ config/dev.json 顺序加载环境配置，
+ *   1. 加载扩展包内唯一的配置文件（config/prod.json 或 config/dev.json），
  *      统一调用正式验证码 API（POST /api/v1/captcha/solve，X-Api-Key 鉴权、按次扣积分），
- *      避免 https 页面混合内容拦截；启动前先校验 Key 与积分余额；
+ *      避免 https 页面混合内容拦截；API Key 优先取「设置」中保存的值，
+ *      未保存时使用配置文件中的 apiKey（可留空，由用户手动填写）；启动前先校验 Key 与积分余额；
  *   2. 提交识别前把验证码图片按「颜色参数_时间码.png」临时保存到
  *      下载目录/AniCap-captcha/tmp/；
  *   3. 验证码失败（捕捉到错误 toast）时，把该图片与错误信息归档到固定目录
@@ -22,7 +23,9 @@ const OFFICIAL_URL = 'https://inv-veri.chinatax.gov.cn/fpcygzfw/national-invoice
 const JOB_STATE_KEY = 'anicapJobState';
 const ACTIVE_JOB_KEY = 'anicapActiveJob';
 const LAST_REPORT_KEY = 'anicapLastReport';
-const CONFIG_CANDIDATES = ['config/prod.json', 'config/dev.json'];
+// 打包产物只包含一个环境配置文件：生产包只有 config/prod.json，开发包只有 config/dev.json
+const CONFIG_FILES = ['config/prod.json', 'config/dev.json'];
+const SETTINGS_KEY = 'anicapSettings';
 const DEFAULT_CONFIG = {
   env: 'development',
   apiBase: 'http://192.168.1.27',
@@ -38,13 +41,13 @@ let activeConfig = null;
 
 function normalizeConfig(raw) {
   if (!raw || typeof raw !== 'object') return null;
-  let apiBase = String(raw.apiBase || raw.apiUrl || raw.API_URL || '').trim().replace(/\/+$/, '');
+  let apiBase = String(raw.apiBase || '').trim().replace(/\/+$/, '');
   // 允许配置写网关根地址或带 /api/v1；统一成根地址，避免与 solvePath 重复拼接
   apiBase = apiBase.replace(/\/api\/v1$/i, '');
   if (!apiBase) return null;
-  const apiKey = String(raw.apiKey || raw.apiKeyValue || '').trim();
-  // 仓库内生产模板以 __PROD_API_KEY__ 占位，未注入真实密钥时自动回退开发配置
-  if (raw.env === 'production' && (!apiKey || apiKey.startsWith('__'))) return null;
+  const rawKey = String(raw.apiKey || '').trim();
+  // apiKey 可留空：留空时由用户在扩展「设置」中手动填写；占位符同样按空处理
+  const apiKey = rawKey.startsWith('__') ? '' : rawKey;
   const solveMode = String(raw.solveMode || '').trim() || (String(raw.solvePath || '').includes('/solve') ? 'solve' : 'test');
   const modelCode = String(raw.modelCode || 'CT-0001').trim() || 'CT-0001';
   const solvePath =
@@ -62,23 +65,49 @@ function normalizeConfig(raw) {
   };
 }
 
-async function loadConfig() {
+async function loadConfigFile() {
   if (activeConfig) return activeConfig;
-  for (const path of CONFIG_CANDIDATES) {
+  for (const file of CONFIG_FILES) {
     try {
-      const resp = await fetch(chrome.runtime.getURL(path), { cache: 'no-store' });
+      const resp = await fetch(chrome.runtime.getURL(file), { cache: 'no-store' });
       if (!resp.ok) continue;
       const config = normalizeConfig(await resp.json());
       if (config) {
         activeConfig = config;
-        return config;
+        return activeConfig;
       }
     } catch {
-      // 配置文件不存在或格式异常时尝试下一个候选
+      // 配置文件不存在或格式异常时继续查找
     }
   }
   activeConfig = normalizeConfig(DEFAULT_CONFIG);
   return activeConfig;
+}
+
+async function getStoredApiKey() {
+  try {
+    const stored = await chrome.storage.local.get(SETTINGS_KEY);
+    const settings = stored?.[SETTINGS_KEY];
+    if (settings && typeof settings.apiKey === 'string') return settings.apiKey.trim();
+  } catch {
+    // 读取设置失败时按未保存处理
+  }
+  return null;
+}
+
+async function loadConfig() {
+  const base = await loadConfigFile();
+  const storedApiKey = await getStoredApiKey();
+  return { ...base, apiKey: storedApiKey !== null ? storedApiKey : base.apiKey };
+}
+
+async function saveSettings(message) {
+  const apiKey = String(message?.apiKey ?? '').trim();
+  if (apiKey && !/^mk_live_[A-Za-z0-9_-]+$/.test(apiKey)) {
+    return { ok: false, error: 'API Key 格式不正确（应以 mk_live_ 开头）' };
+  }
+  await chrome.storage.local.set({ [SETTINGS_KEY]: { apiKey } });
+  return { ok: true, apiKey };
 }
 
 function extractApiMessage(payload, fallbackText = '', status = 0) {
@@ -128,7 +157,7 @@ async function verifyApiKey(config) {
     return {
       ok: false,
       code: 'NO_API_KEY',
-      error: '未配置 API Key：请登录平台 → 打码器管理 → API Key 管理，创建或轮换密钥后更新扩展配置'
+      error: '未配置 API Key：请点击扩展右上角「设置」填写 API Key，或登录平台 → 打码器管理 → API Key 管理创建/轮换密钥'
     };
   }
   const url = `${config.apiBase}/api/v1/captcha/verify-key`;
@@ -187,7 +216,7 @@ async function solveCaptcha(imageB64, color) {
       ok: false,
       fatal: true,
       code: 'NO_API_KEY',
-      error: '未配置 API Key：请登录平台 → 打码器管理 → API Key 管理，创建或轮换密钥后更新扩展配置'
+      error: '未配置 API Key：请点击扩展右上角「设置」填写 API Key，或登录平台 → 打码器管理 → API Key 管理创建/轮换密钥'
     };
   }
   const url = `${config.apiBase}${config.solvePath}`;
@@ -865,9 +894,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       ok: true,
       env: config.env,
       apiBase: config.apiBase,
+      apiKey: config.apiKey,
       modelCode: config.modelCode,
       solveMode: config.solveMode
     }));
+  } else if (type === 'SAVE_SETTINGS') {
+    task = saveSettings(message);
   } else if (type === 'START_BATCH') {
     task = startBatchJob(message);
   } else if (type === 'GET_STATE') {
