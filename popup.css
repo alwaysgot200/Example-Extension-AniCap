@@ -11,7 +11,7 @@ body {
   margin: 0;
   padding: 0;
   width: 420px;
-  max-width: 100vw;
+  min-width: 420px;
   background: #f8fafc;
   color: #0f172a;
   font-family: system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
@@ -281,13 +281,8 @@ body {
 }
 
 @media (max-width: 480px), (hover: none) and (pointer: coarse) {
-  html,
-  body {
-    width: 100vw;
-  }
-
   .app {
-    max-height: 100dvh;
+    max-height: 600px;
   }
 
   .row-btns {
