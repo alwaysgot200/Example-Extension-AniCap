@@ -38,8 +38,8 @@
   - 网络不通/超时 → 提示检查网络与 API 地址。
 - 识别过程中遇到 401/402/403/429/5xx 或网络错误会立即中止整批并在结果窗口说明原因，不会无意义重试 10 次；单张验证码失败（如 422 图片问题）才按原逻辑归档重试。
 - 真实密钥保存在私有 Secrets 仓 `alwaysgot200/Secrets`：
-  - 生产文件 `ci/AnitCap-deploy.env`（**只放生产变量**）：`API_URL=https://rpa.80fafa.com/api/v1`、`PTA_KEY=mk_live_...`
-  - 开发/测试构建文件 `backup/AnitCap-dev.env`：`DEV_API_BASE=http://192.168.1.27`、`DEV_API_KEY=mk_live_...`
+  - 生产文件 `ci/AnitCap-deploy.env`（**只放生产变量**）：`PROD_API_BASE=https://rpa.80fafa.com`、`PROD_API_URL=https://rpa.80fafa.com/api/v1`、`PROD_API_KEY=mk_live_...`、`PROD_API_SECRET=`
+  - 开发/测试构建文件 `backup/AnitCap-dev.env`：`DEV_API_BASE=http://192.168.1.27`、`DEV_API_URL=http://192.168.1.27/api/v1`、`DEV_API_KEY=mk_live_...`
 
 ## 平台 API Key 管理入口
 
@@ -71,7 +71,7 @@ node scripts/build-dev.mjs --env-file d:/work/Secrets/backup/AnitCap-dev.env
 
 - 触发：推送 `vX.Y.Z` tag（自动创建 GitHub Release 并上传 `AniCap-vX.Y.Z.zip`），或在 Actions 页面手动 Run workflow（只上传 Artifact）。
 - 读取本仓 Actions Secret `SECRETS_REPO_PAT`（只读私有 Secrets 仓），稀疏拉取 `ci/AnitCap-deploy.env`。
-- 执行 `node scripts/gen-prod-config.mjs --env-file secrets-store/ci/AnitCap-deploy.env --out config/prod.json` 生成生产配置（自动去掉 `API_URL` 末尾 `/api/v1`，避免与 `solvePath` 重复）。
+- 执行 `node scripts/gen-prod-config.mjs --env-file secrets-store/ci/AnitCap-deploy.env --out config/prod.json` 生成生产配置（读取 `PROD_API_BASE` / `PROD_API_URL` / `PROD_API_KEY`，自动去掉 URL 末尾 `/api/v1`，避免与 `solvePath` 重复）。
 - 校验后按 tag 固定 `manifest.json` 版本，打包 `dist/AniCap-vX.Y.Z.zip` 并上传 Artifact（保留 7 天）。
 
 本地生成生产配置（需要 Secrets 仓权限）：
@@ -80,7 +80,7 @@ node scripts/build-dev.mjs --env-file d:/work/Secrets/backup/AnitCap-dev.env
 node scripts/gen-prod-config.mjs --env-file ../Secrets/ci/AnitCap-deploy.env --out config/prod.json
 ```
 
-> 安全提示：生产 `config/prod.json` 含 PTA_KEY，禁止提交到 Git；公开仓库的 Artifact 请谨慎分享，必要时将仓库改为私有或改为私有渠道分发生产包。
+> 安全提示：生产 `config/prod.json` 含 `PROD_API_KEY`，禁止提交到 Git；公开仓库的 Artifact 请谨慎分享，必要时将仓库改为私有或改为私有渠道分发生产包。
 
 ## 目录结构
 

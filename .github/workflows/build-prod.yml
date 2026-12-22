@@ -3,7 +3,7 @@ name: Build Production Extension
 # 独立扩展仓库 CI：
 #   - push vX.Y.Z tag 或手动 Run workflow 时触发；
 #   - 通过 Actions Secret SECRETS_REPO_PAT 稀疏拉取私有 alwaysgot200/Secrets 仓的 ci/AnitCap-deploy.env；
-#   - 运行 scripts/gen-prod-config.mjs 自动生成 config/prod.json（PTA_KEY 不入代码库、不打印明文）；
+#   - 运行 scripts/gen-prod-config.mjs 自动生成 config/prod.json（读取 PROD_API_BASE/PROD_API_URL/PROD_API_KEY，不入代码库、不打印明文）；
 #   - 校验脚本/清单/配置后打包扩展 zip，上传到本工作流 Artifact。
 on:
   push:
@@ -84,7 +84,7 @@ jobs:
           const config = JSON.parse(fs.readFileSync('config/prod.json', 'utf8'));
           if (config.env !== 'production') throw new Error('config env must be production');
           if (!/^https:\/\//.test(config.apiBase)) throw new Error('apiBase must be https');
-          if (!/^mk_live_[A-Za-z0-9_-]+$/.test(config.apiKey || '')) throw new Error('invalid PTA_KEY');
+          if (!/^mk_live_[A-Za-z0-9_-]+$/.test(config.apiKey || '')) throw new Error('invalid PROD_API_KEY');
           if (config.solveMode !== 'solve' || !config.solvePath.includes('/solve')) throw new Error('solve config invalid');
           if (!manifest.icons || !manifest.action) throw new Error('manifest icons/action missing');
           console.log(`validated manifest v${manifest.version}; env=${config.env}; apiBase=${config.apiBase}`);

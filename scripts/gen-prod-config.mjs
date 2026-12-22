@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 /**
  * 从 Secrets 仓的 ci/AnitCap-deploy.env 生成 config/prod.json。
+ * 生产变量与开发变量（DEV_*）命名对应：PROD_API_BASE / PROD_API_URL / PROD_API_KEY / PROD_API_SECRET。
  * 用法：
  *   node scripts/gen-prod-config.mjs --env-file ../Secrets/ci/AnitCap-deploy.env --out config/prod.json
- * 或直接读取环境变量 API_URL / PTA_KEY。
+ * 或直接读取环境变量 PROD_API_BASE / PROD_API_URL / PROD_API_KEY。
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -38,25 +39,27 @@ function loadEnvFile(file) {
 
 const args = parseArgs(process.argv.slice(2));
 const env = args.envFile ? loadEnvFile(args.envFile) : process.env;
-let apiBase = String(env.API_URL || '').trim().replace(/\/+$/, '');
-const ptaKey = String(env.PTA_KEY || '').trim();
+let apiBase = String(env.PROD_API_BASE || env.PROD_API_URL || env.API_URL || env.API_BASE || '')
+  .trim()
+  .replace(/\/+$/, '');
+const ptaKey = String(env.PROD_API_KEY || env.PTA_KEY || env.API_KEY || '').trim();
 
 if (!apiBase) {
-  console.error('缺少 API_URL（请检查 Secrets 仓 ci/AnitCap-deploy.env）');
+  console.error('缺少 PROD_API_BASE / PROD_API_URL（请检查 Secrets 仓 ci/AnitCap-deploy.env）');
   process.exit(1);
 }
 if (!/^https:\/\//i.test(apiBase)) {
-  console.error('生产 API_URL 必须使用 https://');
+  console.error('生产 PROD_API_BASE / PROD_API_URL 必须使用 https://');
   process.exit(1);
 }
-// API_URL 允许写成网关根地址或带 /api/v1；统一去掉 /api/v1，避免与 solvePath 重复拼接
+// 允许写成网关根地址或带 /api/v1；统一去掉 /api/v1，避免与 solvePath 重复拼接
 apiBase = apiBase.replace(/\/api\/v1$/i, '');
 if (!ptaKey || ptaKey.startsWith('__')) {
-  console.error('缺少有效 PTA_KEY（请检查 Secrets 仓 ci/AnitCap-deploy.env）');
+  console.error('缺少有效 PROD_API_KEY（请检查 Secrets 仓 ci/AnitCap-deploy.env）');
   process.exit(1);
 }
 if (!/^mk_live_[A-Za-z0-9_-]+$/.test(ptaKey)) {
-  console.error('PTA_KEY 格式不正确（应以 mk_live_ 开头）');
+  console.error('PROD_API_KEY 格式不正确（应以 mk_live_ 开头）');
   process.exit(1);
 }
 
@@ -83,4 +86,4 @@ const config = {
 fs.mkdirSync(path.dirname(outPath), { recursive: true });
 fs.writeFileSync(outPath, `${JSON.stringify(config, null, 2)}\n`, 'utf8');
 console.log(`已生成生产配置：${path.relative(process.cwd(), outPath)}`);
-console.log(`API_URL=${apiBase} PTA_KEY=${ptaKey.slice(0, 12)}***（已脱敏）`);
+console.log(`PROD_API_BASE=${apiBase} PROD_API_KEY=${ptaKey.slice(0, 12)}***（已脱敏）`);
