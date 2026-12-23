@@ -1,4 +1,4 @@
-# Example-Extension-AniCap
+# Ext-AntiCap
 
 增值税发票批量自动化查验 Chrome 扩展（Manifest V3）：支持多个 PDF/OFD 官网导入查验、单个 Excel 批量查验、验证码自动识别、错误图片归档、正确发票整标签截图与可下载报告。
 
