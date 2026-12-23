@@ -12,9 +12,13 @@
   const openSettingsBtn = $('openSettings');
   const settingsModal = $('settingsModal');
   const apiKeyInput = $('apiKeyInput');
+  const correctionDirInput = $('correctionDirInput');
+  const invoiceDirInput = $('invoiceDirInput');
   const apiBaseInput = $('apiBaseInput');
   const serverUrlEl = $('serverUrl');
   const settingsStatus = $('settingsStatus');
+  const correctionDirHint = $('correctionDirHint');
+  const invoiceDirHint = $('invoiceDirHint');
   const openServerLinkBtn = $('openServerLink');
 
   let selectedMode = '';
@@ -22,7 +26,43 @@
   let excelFile = null;
   let busy = false;
   let jobRunning = false;
-  let activeConfig = { env: '', apiBase: '', apiKey: '' };
+  let activeConfig = {
+    env: '',
+    apiBase: '',
+    apiKey: '',
+    correctionDir: '',
+    invoiceDir: '',
+    defaultCorrectionDir: 'AniCap-captcha/corrections',
+    defaultInvoiceDir: 'AniCap-captcha/invoices'
+  };
+  let platformDownloadBase = 'Downloads';
+
+  function updatePlatformDefaults(os) {
+    if (os === 'win') platformDownloadBase = '%USERPROFILE%\\Downloads';
+    else if (os === 'mac' || os === 'linux') platformDownloadBase = '~/Downloads';
+    else if (os === 'cros') platformDownloadBase = 'Downloads';
+    else platformDownloadBase = 'Downloads';
+  }
+
+  function joinDisplayPath(base, relative) {
+    const separator = base.includes('\\') ? '\\' : '/';
+    const rel = String(relative || '').replace(/\\/g, '/').replace(/\//g, separator);
+    if (!rel) return base;
+    return base.endsWith('\\') || base.endsWith('/') ? `${base}${rel}` : `${base}${separator}${rel}`;
+  }
+
+  function updateDirHints(correctionDir, invoiceDir) {
+    const defaultCorrection = activeConfig.defaultCorrectionDir || 'AniCap-captcha/corrections';
+    const defaultInvoice = activeConfig.defaultInvoiceDir || 'AniCap-captcha/invoices';
+    const effectiveCorrection = String(correctionDir || '').trim() || defaultCorrection;
+    const effectiveInvoice = String(invoiceDir || '').trim() || defaultInvoice;
+    correctionDirHint.textContent =
+      `验证码错误时的错误图片与说明 JSON 保存到此目录；相对浏览器默认下载目录，留空使用默认 ${defaultCorrection}。` +
+      `当前系统默认位置：${joinDisplayPath(platformDownloadBase, effectiveCorrection)}`;
+    invoiceDirHint.textContent =
+      `验证成功且发票信息一致时的整标签截图保存到此目录；相对浏览器默认下载目录，留空使用默认 ${defaultInvoice}。` +
+      `当前系统默认位置：${joinDisplayPath(platformDownloadBase, effectiveInvoice)}`;
+  }
 
   function send(message) {
     return new Promise((resolve, reject) => {
@@ -103,7 +143,16 @@
   async function refreshActiveConfig() {
     const res = await send({ type: 'GET_ACTIVE_CONFIG' });
     if (!res?.ok) return null;
-    activeConfig = { env: res.env || '', apiBase: res.apiBase || '', apiKey: res.apiKey || '' };
+    activeConfig = {
+      env: res.env || '',
+      apiBase: res.apiBase || '',
+      apiKey: res.apiKey || '',
+      correctionDir: res.correctionDir || '',
+      invoiceDir: res.invoiceDir || '',
+      defaultCorrectionDir: res.defaultCorrectionDir || 'AniCap-captcha/corrections',
+      defaultInvoiceDir: res.defaultInvoiceDir || 'AniCap-captcha/invoices'
+    };
+    updateDirHints(activeConfig.correctionDir, activeConfig.invoiceDir);
     return activeConfig;
   }
 
@@ -141,11 +190,16 @@
     try {
       const config = await refreshActiveConfig();
       apiKeyInput.value = config?.apiKey || '';
+      correctionDirInput.value = config?.correctionDir || '';
+      invoiceDirInput.value = config?.invoiceDir || '';
       apiBaseInput.value = config?.apiBase || '';
     } catch {
       apiKeyInput.value = activeConfig.apiKey || '';
+      correctionDirInput.value = activeConfig.correctionDir || '';
+      invoiceDirInput.value = activeConfig.invoiceDir || '';
       apiBaseInput.value = activeConfig.apiBase || '';
     }
+    updateDirHints(correctionDirInput.value, invoiceDirInput.value);
     serverUrlEl.textContent = apiBaseInput.value || '未配置';
     serverUrlEl.title = apiBaseInput.value || '';
     apiKeyInput.focus();
@@ -172,6 +226,8 @@
     serverUrlEl.textContent = preview;
     serverUrlEl.title = preview;
   });
+  correctionDirInput.addEventListener('input', () => updateDirHints(correctionDirInput.value, invoiceDirInput.value));
+  invoiceDirInput.addEventListener('input', () => updateDirHints(correctionDirInput.value, invoiceDirInput.value));
 
   openServerLinkBtn.addEventListener('click', async () => {
     const url = serverKeyManageUrl(apiBaseInput.value || activeConfig.apiBase);
@@ -189,14 +245,18 @@
   $('saveSettings').addEventListener('click', async () => {
     const apiBase = apiBaseInput.value.trim();
     const apiKey = apiKeyInput.value.trim();
+    const correctionDir = correctionDirInput.value.trim();
+    const invoiceDir = invoiceDirInput.value.trim();
     try {
-      const res = await send({ type: 'SAVE_SETTINGS', apiBase, apiKey });
+      const res = await send({ type: 'SAVE_SETTINGS', apiBase, apiKey, correctionDir, invoiceDir });
       if (!res?.ok) {
         setSettingsStatus(res?.error || '保存失败', 'err');
         return;
       }
       activeConfig.apiBase = res.apiBase || '';
       activeConfig.apiKey = res.apiKey || '';
+      activeConfig.correctionDir = res.correctionDir || '';
+      activeConfig.invoiceDir = res.invoiceDir || '';
       closeSettingsModal();
       loadEnvInfo();
       setStatus(apiKey ? '设置已保存' : '设置已保存（API Key 为空，请填写后再使用）', apiKey ? 'ok' : '');
@@ -315,6 +375,12 @@
       refreshState();
     }
   });
+
+  chrome.runtime
+    .getPlatformInfo()
+    .then(info => updatePlatformDefaults(info?.os || ''))
+    .catch(() => updatePlatformDefaults(''))
+    .finally(() => updateDirHints(activeConfig.correctionDir, activeConfig.invoiceDir));
 
   loadEnvInfo();
   refreshState();

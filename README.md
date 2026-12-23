@@ -15,8 +15,8 @@
 
 - **PDF / OFD 批量导入**：一次选择多个 PDF/OFD（单个 ≤500KB），逐个调用官网「导入」按钮，由官网自动解析并填写表单；点击「导入」后 3 秒内未出现「价税合计」即判定解析失败并继续下一文件。
 - **Excel 批量查验**：下载模板填写「发票号码 / 开票日期 / 价税合计」，逐行填写官网表单并自动查验；支持负数金额、多种日期格式。
-- **验证码识别**：调用打码平台 CT-0001；识别错误时归档错误图片到 `AniCap-captcha/corrections/` 并重试，连续 10 次失败中止整批。
-- **结果判定与截图**：验证码正确弹出「发票详情」后，不含「经查验，发票信息不一致」判定正确并整标签截图到 `AniCap-captcha/invoices/`；否则判定不一致。处理完自动关闭弹窗。
+- **验证码识别**：调用打码平台 CT-0001；识别错误时归档错误图片到设置中配置的目录（默认 `AniCap-captcha/corrections/`）并重试，连续 10 次失败中止整批。
+- **结果判定与截图**：验证码正确弹出「发票详情」后，不含「经查验，发票信息不一致」判定正确并整标签截图到设置中配置的目录（默认 `AniCap-captcha/invoices/`）；否则判定不一致。处理完自动关闭弹窗。
 - **报告**：整批结束生成 `AniCap-captcha/reports/report_<时间码>.csv/.json`，含验证日期时间、验证结论等列，可在弹窗再次下载。
 - **无悬浮菜单**：不再向税局页面注入悬浮球/悬浮面板；全部交互通过扩展图标弹窗完成，官网标签页只负责自动化执行。
 
@@ -31,7 +31,7 @@
 | `config/prod.example.json`（入库模板） | 生产模板 | `https://rpa.80fafa.com` | 由 CI 生成 `config/prod.json` 打包 |
 | `config/prod.json`（CI 生成，**git 忽略**） | 生产 | `https://rpa.80fafa.com` | `POST /api/v1/captcha/solve`，`X-Api-Key`（按次扣积分） |
 
-- 扩展弹窗右上角「设置」中可编辑 `API-KEY` 与服务器地址，输入框显示当前生效配置（配置文件中非空时自动填入，为空时由用户手动填写）；保存后持久化到 `chrome.storage.local` 并立即生效（优先于打包配置文件，Chrome 扩展无法改写打包目录内的 `config/*.json`）。
+- 扩展弹窗右上角「设置」中可编辑 `API-KEY`、服务器地址、**验证错误图片保存路径**（默认 `AniCap-captcha/corrections`）与**验证成功截图保存路径**（默认 `AniCap-captcha/invoices`），输入框显示当前生效配置（配置文件中非空时自动填入，为空时由用户手动填写）；保存后持久化到 `chrome.storage.local` 并立即生效（优先于打包配置文件，Chrome 扩展无法改写打包目录内的 `config/*.json`）。两个保存路径均为相对浏览器默认下载目录的相对路径（Chrome 扩展下载 API 只能写入默认下载目录，不支持绝对路径或 `..`），留空恢复程序按当前操作系统生成的默认值（Windows 默认 `%USERPROFILE%\Downloads\AniCap-captcha\...`，macOS/Linux 默认 `~/Downloads/AniCap-captcha/...`；浏览器实际下载目录可在 Chrome「设置 → 下载内容」中修改），默认值不写入配置文件。
 - 仓库中的 `config/dev.example.json` 与 `config/prod.example.json` 都只是模板，`apiKey` 为空，**不提交真实密钥**。
 - 启动批量任务前会先调用 `POST /api/v1/captcha/verify-key` 预检：
   - 未配置 Key → 提示点击扩展右上角「设置」填写 API Key，或到平台「打码器管理 → API Key 管理」创建/轮换；

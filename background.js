@@ -6,16 +6,16 @@
  *      未保存时使用配置文件中的 apiKey（可留空，由用户手动填写）；启动前先校验 Key 与积分余额；
  *   2. 提交识别前把验证码图片按「颜色参数_时间码.png」临时保存到
  *      下载目录/AniCap-captcha/tmp/；
- *   3. 验证码失败（捕捉到错误 toast）时，把该图片与错误信息归档到固定目录
- *      下载目录/AniCap-captcha/corrections/，供人工校正；成功则清理临时图片；
- *   4. 正确发票整标签截图保存到 下载目录/AniCap-captcha/invoices/；
+ *   3. 验证码失败（捕捉到错误 toast）时，把该图片与错误信息归档到设置中配置的目录
+ *      （默认 下载目录/AniCap-captcha/corrections/），供人工校正；成功则清理临时图片；
+ *   4. 正确发票整标签截图保存到设置中配置的目录（默认 下载目录/AniCap-captcha/invoices/）；
  *   5. 批量查验报告（CSV + JSON）保存到 下载目录/AniCap-captcha/reports/；
  *   6. 下载 Excel 批量查验模板到 下载目录/AniCap-captcha/templates/。
  */
 const DOWNLOAD_ROOT = 'AniCap-captcha';
 const TEMP_DIR = `${DOWNLOAD_ROOT}/tmp`;
-const CORRECTION_DIR = `${DOWNLOAD_ROOT}/corrections`;
-const INVOICE_DIR = `${DOWNLOAD_ROOT}/invoices`;
+const DEFAULT_CORRECTION_DIR = `${DOWNLOAD_ROOT}/corrections`;
+const DEFAULT_INVOICE_DIR = `${DOWNLOAD_ROOT}/invoices`;
 const REPORT_DIR = `${DOWNLOAD_ROOT}/reports`;
 const TEMPLATE_DIR = `${DOWNLOAD_ROOT}/templates`;
 const PENDING_PREFIX = 'anicapPending:';
@@ -91,6 +91,26 @@ function normalizeApiBase(value) {
   return apiBase;
 }
 
+/**
+ * 归一化扩展可写的保存目录：必须是相对浏览器默认下载目录的相对路径。
+ * 空字符串返回 ''（调用方使用默认目录）；非法路径返回 null。
+ */
+function normalizeDownloadDir(value) {
+  const raw = String(value ?? '').trim();
+  if (!raw) return '';
+  if (/^[\\/]/.test(raw) || /^[A-Za-z]:/.test(raw)) return null;
+  if (raw.includes('..')) return null;
+  const parts = raw
+    .replace(/\\/g, '/')
+    .split('/')
+    .map(part => part.trim())
+    .filter(Boolean);
+  if (!parts.length) return null;
+  const joined = parts.join('/');
+  if (/[<>:"|?*\u0000-\u001f]/.test(joined)) return null;
+  return joined;
+}
+
 async function getStoredSettings() {
   try {
     const stored = await chrome.storage.local.get(SETTINGS_KEY);
@@ -107,10 +127,14 @@ async function loadConfig() {
   const settings = await getStoredSettings();
   const storedApiBase = settings && typeof settings.apiBase === 'string' ? normalizeApiBase(settings.apiBase) : '';
   const storedApiKey = settings && typeof settings.apiKey === 'string' ? settings.apiKey.trim() : null;
+  const correctionDir = normalizeDownloadDir(settings?.correctionDir) || DEFAULT_CORRECTION_DIR;
+  const invoiceDir = normalizeDownloadDir(settings?.invoiceDir) || DEFAULT_INVOICE_DIR;
   return {
     ...base,
     apiBase: storedApiBase || base.apiBase,
-    apiKey: storedApiKey !== null ? storedApiKey : base.apiKey
+    apiKey: storedApiKey !== null ? storedApiKey : base.apiKey,
+    correctionDir,
+    invoiceDir
   };
 }
 
@@ -123,8 +147,31 @@ async function saveSettings(message) {
   if (apiKey && !/^mk_live_[A-Za-z0-9_-]+$/.test(apiKey)) {
     return { ok: false, error: 'API Key 格式不正确（应以 mk_live_ 开头）' };
   }
-  await chrome.storage.local.set({ [SETTINGS_KEY]: { apiBase, apiKey } });
-  return { ok: true, apiBase, apiKey };
+  const correctionDir = normalizeDownloadDir(message?.correctionDir);
+  if (correctionDir === null) {
+    return { ok: false, error: '验证错误图片保存路径格式不正确（须为默认下载目录下的相对路径，不能使用绝对路径或 ..）' };
+  }
+  const invoiceDir = normalizeDownloadDir(message?.invoiceDir);
+  if (invoiceDir === null) {
+    return { ok: false, error: '验证成功截图保存路径格式不正确（须为默认下载目录下的相对路径，不能使用绝对路径或 ..）' };
+  }
+  const resolvedCorrectionDir = correctionDir || DEFAULT_CORRECTION_DIR;
+  const resolvedInvoiceDir = invoiceDir || DEFAULT_INVOICE_DIR;
+  await chrome.storage.local.set({
+    [SETTINGS_KEY]: {
+      apiBase,
+      apiKey,
+      correctionDir: resolvedCorrectionDir,
+      invoiceDir: resolvedInvoiceDir
+    }
+  });
+  return {
+    ok: true,
+    apiBase,
+    apiKey,
+    correctionDir: resolvedCorrectionDir,
+    invoiceDir: resolvedInvoiceDir
+  };
 }
 
 function extractApiMessage(payload, fallbackText = '', status = 0) {
@@ -434,7 +481,8 @@ async function finalizeCaptcha(message) {
     return { ok: true, moved: false };
   }
 
-  const correctionPath = `${CORRECTION_DIR}/${record.fileName}`;
+  const config = await loadConfig();
+  const correctionPath = `${config.correctionDir}/${record.fileName}`;
   const imageDownloadId = await downloadFile(record.imageUrl, correctionPath);
   const meta = {
     color: record.color,
@@ -448,7 +496,7 @@ async function finalizeCaptcha(message) {
     source: String(message.source || ''),
     savedAt: new Date().toISOString()
   };
-  const metaPath = `${CORRECTION_DIR}/${record.fileName.replace(/\.png$/i, '')}.json`;
+  const metaPath = `${config.correctionDir}/${record.fileName.replace(/\.png$/i, '')}.json`;
   let metaDownloadId = null;
   try {
     metaDownloadId = await downloadFile(toJsonDataUrl(meta), metaPath);
@@ -468,9 +516,10 @@ async function finalizeCaptcha(message) {
   };
 }
 
-/** 正确发票：整标签截图并保存到固定目录 下载目录/AniCap-captcha/invoices/。 */
+/** 正确发票：整标签截图并保存到设置中配置的目录（默认 下载目录/AniCap-captcha/invoices/）。 */
 async function captureTabScreenshot(message, sender) {
   const windowId = sender?.tab?.windowId;
+  const config = await loadConfig();
   let lastError = '';
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
@@ -493,7 +542,7 @@ async function captureTabScreenshot(message, sender) {
       const code = message.timecode || timeCode();
       const suffix = safeFileName(message.invoiceNo, 'invoice');
       const fileName = `${code}_${suffix}.png`;
-      const path = `${INVOICE_DIR}/${fileName}`;
+      const path = `${config.invoiceDir}/${fileName}`;
       const downloadId = await downloadFile(dataUrl, path);
       const completed = await waitDownloadComplete(downloadId, 4000);
       return { ok: true, path, fileName, downloadId, completed };
@@ -912,6 +961,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       env: config.env,
       apiBase: config.apiBase,
       apiKey: config.apiKey,
+      correctionDir: config.correctionDir,
+      invoiceDir: config.invoiceDir,
+      defaultCorrectionDir: DEFAULT_CORRECTION_DIR,
+      defaultInvoiceDir: DEFAULT_INVOICE_DIR,
       modelCode: config.modelCode,
       solveMode: config.solveMode
     }));
