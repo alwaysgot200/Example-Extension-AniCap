@@ -1,18 +1,18 @@
 /**
- * AniCap 批量自动化发票查验后台：
+ * AntiCap 批量自动化发票查验后台：
  *   1. 加载扩展包内唯一的配置文件（config/prod.json 或 config/dev.json），
  *      统一调用正式验证码 API（POST /api/v1/captcha/solve，X-Api-Key 鉴权、按次扣积分），
  *      避免 https 页面混合内容拦截；API Key 优先取「设置」中保存的值，
  *      未保存时使用配置文件中的 apiKey（可留空，由用户手动填写）；启动前先校验 Key 与积分余额；
  *   2. 提交识别前把验证码图片按「颜色参数_时间码.png」临时保存到
- *      下载目录/AniCap-captcha/tmp/；
+ *      下载目录/AntiCap-captcha/tmp/；
  *   3. 验证码失败（捕捉到错误 toast）时，把该图片与错误信息归档到设置中配置的目录
- *      （默认 下载目录/AniCap-captcha/corrections/），供人工校正；成功则清理临时图片；
- *   4. 正确发票整标签截图保存到设置中配置的目录（默认 下载目录/AniCap-captcha/invoices/）；
- *   5. 批量查验报告（CSV + JSON）保存到 下载目录/AniCap-captcha/reports/；
- *   6. 下载 Excel 批量查验模板到 下载目录/AniCap-captcha/templates/。
+ *      （默认 下载目录/AntiCap-captcha/corrections/），供人工校正；成功则清理临时图片；
+ *   4. 正确发票整标签截图保存到设置中配置的目录（默认 下载目录/AntiCap-captcha/invoices/）；
+ *   5. 批量查验报告（CSV + JSON）保存到 下载目录/AntiCap-captcha/reports/；
+ *   6. 下载 Excel 批量查验模板到 下载目录/AntiCap-captcha/templates/。
  */
-const DOWNLOAD_ROOT = 'AniCap-captcha';
+const DOWNLOAD_ROOT = 'AntiCap-captcha';
 const TEMP_DIR = `${DOWNLOAD_ROOT}/tmp`;
 const DEFAULT_CORRECTION_DIR = `${DOWNLOAD_ROOT}/corrections`;
 const DEFAULT_INVOICE_DIR = `${DOWNLOAD_ROOT}/invoices`;
@@ -438,7 +438,7 @@ async function removeDownload(downloadId) {
   }
 }
 
-/** 提交识别前临时保存验证码图片：下载目录/AniCap-captcha/tmp/<颜色>_<时间码>.png。 */
+/** 提交识别前临时保存验证码图片：下载目录/AntiCap-captcha/tmp/<颜色>_<时间码>.png。 */
 async function saveTempCaptcha(message) {
   const color = safeColor(message.color);
   const code = message.timecode || timeCode();
@@ -466,7 +466,7 @@ async function saveTempCaptcha(message) {
 /**
  * 结束一次识别：
  *   success=true  → 删除临时图片；
- *   success=false → 把图片与错误信息归档到 下载目录/AniCap-captcha/corrections/。
+ *   success=false → 把图片与错误信息归档到 下载目录/AntiCap-captcha/corrections/。
  */
 async function finalizeCaptcha(message) {
   const key = PENDING_PREFIX + message.attemptId;
@@ -516,7 +516,7 @@ async function finalizeCaptcha(message) {
   };
 }
 
-/** 正确发票：整标签截图并保存到设置中配置的目录（默认 下载目录/AniCap-captcha/invoices/）。 */
+/** 正确发票：整标签截图并保存到设置中配置的目录（默认 下载目录/AntiCap-captcha/invoices/）。 */
 async function captureTabScreenshot(message, sender) {
   const windowId = sender?.tab?.windowId;
   const config = await loadConfig();
@@ -611,7 +611,7 @@ function buildReportCsv(rows) {
   return `\uFEFF${lines.join('\r\n')}\r\n`;
 }
 
-/** 批量查验报告：下载目录/AniCap-captcha/reports/report_<时间码>.csv 与 .json。 */
+/** 批量查验报告：下载目录/AntiCap-captcha/reports/report_<时间码>.csv 与 .json。 */
 async function saveReport(message) {
   const code = message.timecode || timeCode();
   const rows = Array.isArray(message.rows) ? message.rows : [];
@@ -644,7 +644,7 @@ async function saveReport(message) {
   };
 }
 
-/** 下载 Excel 批量查验模板到 下载目录/AniCap-captcha/templates/。 */
+/** 下载 Excel 批量查验模板到 下载目录/AntiCap-captcha/templates/。 */
 async function downloadExcelTemplate() {
   const url = chrome.runtime.getURL('assets/invoice-template.xlsx');
   const resp = await fetch(url);

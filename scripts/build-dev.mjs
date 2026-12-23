@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 生成本地开发测试包（dist/AniCap-dev + dist/AniCap-vX.Y.Z-dev.zip）。
+ * 生成本地开发测试包（dist/AntiCap-dev + dist/AntiCap-vX.Y.Z-dev.zip）。
  *
  * 开发环境同样走正式 API：POST /api/v1/captcha/solve，X-Api-Key 鉴权、每次扣积分。
  * 开发/生产使用同一套变量名：API_BASE / API_URL / API_KEY；环境由 config/dev.json 决定。
@@ -47,7 +47,7 @@ function loadEnvFile(file) {
 const args = parseArgs(process.argv.slice(2));
 const envFile =
   args.envFile ||
-  process.env.ANICAP_ENV_FILE ||
+  process.env.ANTICAP_ENV_FILE || process.env.ANICAP_ENV_FILE ||
   (fs.existsSync('d:/work/Secrets/backup/AnitCap-dev.env') ? 'd:/work/Secrets/backup/AnitCap-dev.env' : '');
 const env = envFile && fs.existsSync(envFile) ? loadEnvFile(envFile) : process.env;
 
@@ -80,7 +80,7 @@ const devConfig = {
   solvePath: '/api/v1/captcha/solve'
 };
 
-const stage = path.join(ROOT, 'dist/AniCap-dev');
+const stage = path.join(ROOT, 'dist/AntiCap-dev');
 fs.rmSync(stage, { recursive: true, force: true });
 fs.mkdirSync(path.join(stage, 'config'), { recursive: true });
 for (const name of [
@@ -102,17 +102,17 @@ for (const dir of ['assets', 'vendor']) {
 }
 fs.writeFileSync(path.join(stage, 'config/dev.json'), `${JSON.stringify(devConfig, null, 2)}\n`, 'utf8');
 
-const zipName = `AniCap-v${manifest.version}-dev.zip`;
+const zipName = `AntiCap-v${manifest.version}-dev.zip`;
 const zipPath = path.join(ROOT, 'dist', zipName);
 for (const file of fs.readdirSync(path.join(ROOT, 'dist'))) {
-  if (/^AniCap-v.*-dev\.zip$/.test(file)) fs.rmSync(path.join(ROOT, 'dist', file), { force: true });
+  if (/^AntiCap-v.*-dev\.zip$/.test(file)) fs.rmSync(path.join(ROOT, 'dist', file), { force: true });
 }
 execFileSync('powershell.exe', ['-NoProfile', '-Command', `Compress-Archive -Path '${stage}\\*' -DestinationPath '${zipPath}' -Force`], {
   stdio: 'inherit'
 });
 
 console.log(
-  `已生成开发配置：dist/AniCap-dev/config/dev.json（env=development apiBase=${apiBase} key=${
+  `已生成开发配置：dist/AntiCap-dev/config/dev.json（env=development apiBase=${apiBase} key=${
     apiKey ? `${apiKey.slice(0, 12)}***` : '空（用户手动填写）'
   }）`
 );

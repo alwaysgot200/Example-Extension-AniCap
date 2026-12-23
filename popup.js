@@ -32,8 +32,8 @@
     apiKey: '',
     correctionDir: '',
     invoiceDir: '',
-    defaultCorrectionDir: 'AniCap-captcha/corrections',
-    defaultInvoiceDir: 'AniCap-captcha/invoices'
+    defaultCorrectionDir: 'AntiCap-captcha/corrections',
+    defaultInvoiceDir: 'AntiCap-captcha/invoices'
   };
   let platformDownloadBase = 'Downloads';
 
@@ -52,8 +52,8 @@
   }
 
   function updateDirHints(correctionDir, invoiceDir) {
-    const defaultCorrection = activeConfig.defaultCorrectionDir || 'AniCap-captcha/corrections';
-    const defaultInvoice = activeConfig.defaultInvoiceDir || 'AniCap-captcha/invoices';
+    const defaultCorrection = activeConfig.defaultCorrectionDir || 'AntiCap-captcha/corrections';
+    const defaultInvoice = activeConfig.defaultInvoiceDir || 'AntiCap-captcha/invoices';
     const effectiveCorrection = String(correctionDir || '').trim() || defaultCorrection;
     const effectiveInvoice = String(invoiceDir || '').trim() || defaultInvoice;
     correctionDirHint.textContent =
@@ -149,8 +149,8 @@
       apiKey: res.apiKey || '',
       correctionDir: res.correctionDir || '',
       invoiceDir: res.invoiceDir || '',
-      defaultCorrectionDir: res.defaultCorrectionDir || 'AniCap-captcha/corrections',
-      defaultInvoiceDir: res.defaultInvoiceDir || 'AniCap-captcha/invoices'
+      defaultCorrectionDir: res.defaultCorrectionDir || 'AntiCap-captcha/corrections',
+      defaultInvoiceDir: res.defaultInvoiceDir || 'AntiCap-captcha/invoices'
     };
     updateDirHints(activeConfig.correctionDir, activeConfig.invoiceDir);
     return activeConfig;

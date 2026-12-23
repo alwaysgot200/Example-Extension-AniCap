@@ -1,5 +1,5 @@
 /**
- * 增值税发票批量自动化查验助手（AniCap v0.8，官网页面自动化执行端）
+ * 增值税发票批量自动化查验助手（AntiCap v0.8，官网页面自动化执行端）
  *
  * 页面：https://inv-veri.chinatax.gov.cn/fpcygzfw/national-invoice-check
  *
@@ -13,12 +13,12 @@
  * 关键规则：
  *   - 增值税发票校验码输入有误（页面出现「校验码有误」且查验按钮禁用）时，
  *     不执行验证码识别，直接判定为「不通过」并结束该发票；
- *   - 验证码错误：沿用临时保存/失败归档逻辑（AniCap-captcha/corrections/），继续重试；
+ *   - 验证码错误：沿用临时保存/失败归档逻辑（AntiCap-captcha/corrections/），继续重试；
  *     连续 10 次验证码识别失败则中止整批任务并报告原因；
  *   - 验证码正确必弹「发票详情」：若弹窗不含「经查验，发票信息不一致」则判定发票正确，
- *     对整标签截图保存到 AniCap-captcha/invoices/；否则判定不一致；
+ *     对整标签截图保存到 AntiCap-captcha/invoices/；否则判定不一致；
  *   - 无论正确/不一致/失败，处理完都点击「关闭」弹窗，等待下一任务；
- *   - 每次验证码正确都记录结果项，整批结束后生成 CSV + JSON 报告到 AniCap-captcha/reports/。
+ *   - 每次验证码正确都记录结果项，整批结束后生成 CSV + JSON 报告到 AntiCap-captcha/reports/。
  */
 (() => {
   const PAGE_PATH = '/fpcygzfw/national-invoice-check';
@@ -50,7 +50,7 @@
   }
 
   function setProgress(text) {
-    console.log('[AniCap]', String(text || ''));
+    console.log('[AntiCap]', String(text || ''));
   }
 
   function sleep(ms) {
@@ -570,7 +570,7 @@
       source: extra.source || ''
     });
     if (!result.ok) {
-      console.warn('[AniCap] 归档验证码图片失败:', result.error);
+      console.warn('[AntiCap] 归档验证码图片失败:', result.error);
     }
     return result;
   }
@@ -1315,10 +1315,10 @@
         if (saved?.ok) {
           reportPath = saved.csvPath || '';
         } else {
-          console.warn('[AniCap] 保存报告失败:', saved?.error);
+          console.warn('[AntiCap] 保存报告失败:', saved?.error);
         }
       } catch (err) {
-        console.warn('[AniCap] 保存报告异常:', err);
+        console.warn('[AntiCap] 保存报告异常:', err);
       }
       const lines = [
         abortReason
