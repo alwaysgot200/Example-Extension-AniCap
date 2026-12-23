@@ -565,7 +565,10 @@ function buildReportCsv(rows) {
     '序号',
     '来源',
     '文件名/行号',
+    '发票类型',
+    '发票代码',
     '发票号码',
+    '校验码（后6位）',
     '开票日期',
     '价税合计',
     '验证码',
@@ -579,12 +582,17 @@ function buildReportCsv(rows) {
   ];
   const lines = [headers.map(csvCell).join(',')];
   for (const row of rows) {
+    const invoiceTypeLabel =
+      row.invoiceType === 'vat' ? '增值税发票' : row.invoiceType === 'digital' ? '数电发票' : '';
     lines.push(
       [
         row.index,
         row.source,
         row.sourceRef,
+        invoiceTypeLabel,
+        row.fpdm,
         row.fphm,
+        row.jym,
         row.kprq,
         row.kpje,
         row.captcha,
@@ -704,7 +712,7 @@ function buildFinalJobText(message) {
   if (message.abortReason) return `已中止：${message.abortReason}`;
   const summary = message.summary || {};
   const lines = [
-    `批量查验完成：共 ${summary.total ?? 0} 条，正确 ${summary.correct ?? 0}，不一致 ${summary.mismatch ?? 0}，失败 ${summary.failed ?? 0}`,
+    `批量查验完成：共 ${summary.total ?? 0} 条，正确 ${summary.correct ?? 0}，不一致 ${summary.mismatch ?? 0}，不通过 ${summary.rejected ?? 0}，失败 ${summary.failed ?? 0}`,
     `已处理 ${summary.processed ?? 0}/${summary.total ?? 0}，验证码尝试 ${summary.captchaAttempts ?? 0} 次`
   ];
   if (message.reportPath) lines.push(`报告：${message.reportPath}`);

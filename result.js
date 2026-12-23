@@ -42,6 +42,7 @@
   function statusClass(status) {
     if (status === '正确') return 'ok';
     if (status === '不一致') return 'warn';
+    if (status === '不通过') return 'reject';
     return 'err';
   }
 
@@ -61,6 +62,7 @@
     $('sumTotal').textContent = summary.total ?? rows.length;
     $('sumCorrect').textContent = summary.correct ?? 0;
     $('sumMismatch').textContent = summary.mismatch ?? 0;
+    $('sumRejected').textContent = summary.rejected ?? 0;
     $('sumFailed').textContent = summary.failed ?? 0;
 
     const metaLines = [];
@@ -113,7 +115,9 @@
             <tr>
               <td>${escapeHtml(row.index ?? '')}</td>
               <td class="wrap">${escapeHtml(row.sourceRef || row.source || '')}</td>
+              <td>${escapeHtml(row.fpdm || '')}</td>
               <td>${escapeHtml(row.fphm || '')}</td>
+              <td>${escapeHtml(row.jym || '')}</td>
               <td>${escapeHtml(row.kprq || '')}</td>
               <td>${escapeHtml(row.kpje || '')}</td>
               <td>${escapeHtml(row.verifiedAt || row.finishedAt || '')}</td>

@@ -122,7 +122,7 @@ body {
 
 .summary-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 10px;
 }
 
@@ -156,6 +156,10 @@ body {
 
 .summary-card.warn .summary-value {
   color: #b45309;
+}
+
+.summary-card.reject .summary-value {
+  color: #c2410c;
 }
 
 .summary-card.err .summary-value {
@@ -259,6 +263,11 @@ td.wrap {
 .badge.warn {
   background: #fef3c7;
   color: #92400e;
+}
+
+.badge.reject {
+  background: #ffedd5;
+  color: #9a3412;
 }
 
 .badge.err {

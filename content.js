@@ -6,9 +6,13 @@
  * 支持两种批量任务：
  *   1. PDF / OFD 批量：一次选择多个 PDF/OFD 发票文件，逐个调用官网「导入」按钮，
  *      自动填充表单 → 刷新/识别验证码 → 提交查验 → 结果判定 → 关闭弹窗 → 下一个文件；
- *   2. Excel 批量：下载模板填写 发票号码 / 开票日期 / 价税合计，逐行填写表单并自动查验。
+ *   2. Excel 批量：模板同时支持两类发票，逐行填写表单并自动查验：
+ *      - 增值税发票：12 位发票代码 + 8 位发票号码 + 校验码后 6 位 + 开票日期；
+ *      - 数电发票：20 位发票号码 + 开票日期 + 价税合计。
  *
  * 关键规则：
+ *   - 增值税发票校验码输入有误（页面出现「校验码有误」且查验按钮禁用）时，
+ *     不执行验证码识别，直接判定为「不通过」并结束该发票；
  *   - 验证码错误：沿用临时保存/失败归档逻辑（AniCap-captcha/corrections/），继续重试；
  *     连续 10 次验证码识别失败则中止整批任务并报告原因；
  *   - 验证码正确必弹「发票详情」：若弹窗不含「经查验，发票信息不一致」则判定发票正确，
@@ -23,8 +27,10 @@
     fphm: '发票号码',
     kprq: '开票日期',
     kpje: '价税合计',
+    jym: '校验码',
     yzm: '验证码'
   };
+  const CHECK_CODE_ERROR_PATTERN = /校验码.{0,8}(有误|错误|不正确|无效)/;
   const ERROR_PATTERN =
     /(验证码.{0,12}(错误|不正确|有误|失效|过期|失败|不一致|不匹配|已过期|超时)|验证码校验失败|验证码输入错误|请输入正确的验证码)/;
   const MISMATCH_PATTERN = /经查验[，,]?\s*发票信息不一致|查验结果[：:]\s*[^，。\n]*不一致/;
@@ -102,21 +108,56 @@
   function buildConclusion(status, error) {
     if (status === '正确') return '发票信息一致，查验通过';
     if (status === '不一致') return '经查验，发票信息不一致';
+    if (status === '不通过') return error ? `查验不通过：${error}` : '校验码有误，查验不通过';
     return error ? `查验失败：${error}` : '查验失败';
   }
 
+  /**
+   * 按可见标签优先定位表单输入框。
+   * 官网增值税模式下「校验码」输入框复用了 t-form-item__kpje 类名，
+   * 因此不能只按类名判断 kpje，必须核对标签文本。
+   */
   function findFieldInput(key) {
-    const byClass = document.querySelector(`.t-form-item__${key} input`);
-    if (byClass) return byClass;
     const label = FIELD_LABELS[key];
-    if (!label) return null;
-    for (const item of document.querySelectorAll('.t-form__item, .t-form-item')) {
-      const labelEl = item.querySelector('.t-form__label');
-      if (!labelEl || !cleanText(labelEl).includes(label)) continue;
-      const input = item.querySelector('input');
-      if (input) return input;
+    if (label) {
+      for (const item of document.querySelectorAll('.t-form__item, .t-form-item')) {
+        const labelEl = item.querySelector('.t-form__label');
+        if (!labelEl || !cleanText(labelEl).includes(label)) continue;
+        const input = item.querySelector('input');
+        if (input) return input;
+      }
     }
-    return null;
+    const byClass = document.querySelector(`.t-form-item__${key} input`);
+    if (!byClass) return null;
+    if (!label) return byClass;
+    const classItem = byClass.closest('.t-form__item, .t-form-item');
+    const classLabel = cleanText(classItem?.querySelector('.t-form__label'));
+    return !classLabel || classLabel.includes(label) ? byClass : null;
+  }
+
+  function findSubmitButton() {
+    return (
+      document.querySelector('form.t-form button[type="submit"]') ||
+      document.querySelector('form button[type="submit"]')
+    );
+  }
+
+  /** 校验码输入错误时，官网会在输入框旁显示「校验码有误！」并使查验按钮禁用 */
+  function findCheckCodeError() {
+    const input = findFieldInput('jym');
+    if (!input) return '';
+    const item = input.closest('.t-form__item, .t-form-item');
+    const scope = item || document.querySelector('form.t-form');
+    if (!scope) return '';
+    const candidates = scope.querySelectorAll(
+      '.tip_common_wrong, .t-form__help, [class*="wrong"], [class*="error"], .font-red'
+    );
+    for (const el of candidates) {
+      if (!isVisible(el)) continue;
+      const text = cleanText(el);
+      if (text && CHECK_CODE_ERROR_PATTERN.test(text)) return text;
+    }
+    return '';
   }
 
   function setInputElement(el, value) {
@@ -473,8 +514,7 @@
     // 等上一轮错误 toast 自然消失，避免被本轮误判为新的错误
     await waitFor(() => !findAnyToast(), 2500, 150);
     const btn = await waitFor(() => {
-      const candidate =
-        document.querySelector('form.t-form button[type="submit"]') || document.querySelector('form button[type="submit"]');
+      const candidate = findSubmitButton();
       if (!candidate) return null;
       if (candidate.disabled || candidate.classList.contains('t-is-disabled')) return null;
       if (!isVisible(candidate)) return null;
@@ -593,7 +633,7 @@
     const pageFile = new File([bytes], file.name, { type: mime });
 
     // 先清空表单，确保后续出现的参数只能来自本次官网导入解析
-    for (const key of ['fpdm', 'fphm', 'kprq', 'kpje', 'yzm']) {
+    for (const key of ['fpdm', 'fphm', 'kprq', 'kpje', 'jym', 'yzm']) {
       const field = findFieldInput(key);
       if (field) setInputElement(field, '');
     }
@@ -647,17 +687,28 @@
     const deadline = clickedAt + 22000;
     try {
       while (Date.now() < deadline) {
+        const fpdm = findFieldInput('fpdm')?.value?.trim() || '';
         const fphm = findFieldInput('fphm')?.value?.trim() || '';
         const kpje = findFieldInput('kpje')?.value?.trim() || '';
+        const jym = findFieldInput('jym')?.value?.trim() || '';
         const kprq = findFieldInput('kprq')?.value?.trim() || '';
         // 官网导入成功后表单会填充参数并保留验证码区域（题面颜色提示可能需刷新后才出现）
         const captchaReady = Boolean(findCaptchaImg() || findFieldInput('yzm'));
         const currentDialog = findImportDialog();
-        // 官网解析成功的判据：验证码 + 发票号码/开票日期/价税合计参数均已出现
-        if (fphm && kprq && kpje && captchaReady) {
+        const vatReady = /^\d{12}$/.test(fpdm) && /^\d{8}$/.test(fphm) && /^\d{6}$/.test(jym) && Boolean(kprq);
+        const digitalReady = /^\d{20}$/.test(fphm) && Boolean(kpje) && Boolean(kprq);
+        // 官网解析成功的判据：验证码 + 对应票种必需参数均已出现
+        if ((vatReady || digitalReady) && captchaReady) {
           if (currentDialog) await closeImportDialog(currentDialog);
           await sleep(250);
-          return { fphm, kprq, kpje };
+          return {
+            invoiceType: vatReady ? 'vat' : 'digital',
+            fpdm: vatReady ? fpdm : '',
+            fphm,
+            kprq,
+            kpje: vatReady ? '' : kpje,
+            jym: vatReady ? jym : ''
+          };
         }
 
         // 捕获导入过程弹出的错误提示（toast 或提示框）
@@ -686,14 +737,13 @@
           throw new Error(message || '导入失败');
         }
 
-        // 点击「导入」后 3 秒内未出现价税合计（或参数/验证码未就绪），立即判定官网解析失败
-        if (Date.now() - clickedAt > 3000) {
+        // 点击「导入」后 3 秒内未出现任一票种的完整参数，立即判定官网解析失败
+        if (Date.now() - clickedAt > 3000 && !vatReady && !digitalReady) {
           const failHit = watcher.hits.find(hit => IMPORT_FAIL_PATTERN.test(hit.text) && !/导入成功/.test(hit.text));
           await closeImportDialog(currentDialog);
-          if (!kpje) {
-            throw new Error(failHit ? failHit.text : '导入后 3 秒内未出现价税合计（文件可能无效或解析失败）');
-          }
-          throw new Error(failHit ? failHit.text : '导入后 3 秒内未完整填充发票参数（文件可能无效或解析失败）');
+          throw new Error(
+            failHit ? failHit.text : '导入后 3 秒内未完整填充发票参数（文件可能无效或解析失败）'
+          );
         }
         if (!currentDialog) await dismissNoticeDialogs();
         await sleep(200);
@@ -760,49 +810,126 @@
     let cols = null;
     for (let i = 0; i < Math.min(rows.length, 10); i++) {
       const cells = (rows[i] || []).map(normalizeHeader);
+      const code = cells.findIndex(c => c.includes('发票代码') || c === 'fpdm');
       const no = cells.findIndex(c => c.includes('发票号码') || c.includes('发票号') || c === 'fphm');
+      const checkCode = cells.findIndex(c => c.includes('校验码') || c === 'jym');
       const date = cells.findIndex(c => c.includes('开票日期') || c.includes('日期') || c === 'kprq');
       const amount = cells.findIndex(
         c => c.includes('价税合计') || c.includes('开具金额') || c.includes('金额') || c === 'kpje'
       );
-      if (no >= 0 && date >= 0 && amount >= 0) {
+      if (no >= 0 && date >= 0 && (amount >= 0 || checkCode >= 0)) {
         headerIndex = i;
-        cols = { no, date, amount };
+        cols = { code, no, checkCode, date, amount };
         break;
       }
     }
     if (headerIndex < 0 || !cols) {
-      throw new Error('Excel 表头需包含：发票号码、开票日期、价税合计');
+      throw new Error(
+        'Excel 表头需包含：发票号码、开票日期，以及价税合计（数电发票）或 发票代码 + 校验码（增值税发票）'
+      );
     }
 
+    const cellText = (row, col) => (col >= 0 ? row[col] : '');
     const result = [];
     for (let i = headerIndex + 1; i < rows.length; i++) {
       const row = rows[i] || [];
-      const fphm = String(row[cols.no] ?? '').replace(/\s+/g, '').trim();
-      if (!fphm) continue;
-      const kprq = normalizeDateValue(row[cols.date]);
-      if (!kprq) throw new Error(`第 ${i + 1} 行开票日期无效：${row[cols.date]}`);
-      const kpje = normalizeAmountValue(row[cols.amount]);
-      if (!kpje) throw new Error(`第 ${i + 1} 行价税合计无效：${row[cols.amount]}`);
-      result.push({ rowIndex: i + 1, fphm, kprq, kpje });
+      const fpdm = String(cellText(row, cols.code) ?? '').replace(/\s+/g, '').trim();
+      const fphm = String(cellText(row, cols.no) ?? '').replace(/\s+/g, '').trim();
+      const jym = String(cellText(row, cols.checkCode) ?? '').replace(/\s+/g, '').trim();
+      if (!fpdm && !fphm && !jym) continue;
+      const kprq = normalizeDateValue(cellText(row, cols.date));
+      if (!kprq) throw new Error(`第 ${i + 1} 行开票日期无效：${cellText(row, cols.date)}`);
+
+      // 12 位发票代码 + 8 位发票号码 + 校验码后 6 位 => 增值税发票；只有 20 位发票号码 + 价税合计 => 数电发票
+      const looksLikeVat = Boolean(fpdm || jym || (fphm && fphm.length !== 20));
+      if (looksLikeVat) {
+        if (!/^\d{12}$/.test(fpdm)) {
+          throw new Error(
+            `第 ${i + 1} 行增值税发票需填写 12 位发票代码（当前：${cellText(row, cols.code) || '空'}）`
+          );
+        }
+        if (!/^\d{8}$/.test(fphm)) {
+          throw new Error(
+            `第 ${i + 1} 行增值税发票需填写 8 位发票号码（当前：${fphm || '空'}）`
+          );
+        }
+        if (!/^\d{6}$/.test(jym)) {
+          throw new Error(
+            `第 ${i + 1} 行增值税发票校验码需填写后 6 位数字（当前：${cellText(row, cols.checkCode) || '空'}）`
+          );
+        }
+        result.push({ rowIndex: i + 1, invoiceType: 'vat', fpdm, fphm, jym, kprq, kpje: '' });
+        continue;
+      }
+
+      if (!/^\d{20}$/.test(fphm)) {
+        throw new Error(`第 ${i + 1} 行数电发票需填写 20 位发票号码（当前：${fphm || '空'}）`);
+      }
+      const kpje = normalizeAmountValue(cellText(row, cols.amount));
+      if (!kpje) throw new Error(`第 ${i + 1} 行数电发票价税合计无效：${cellText(row, cols.amount)}`);
+      result.push({ rowIndex: i + 1, invoiceType: 'digital', fpdm: '', fphm, jym: '', kprq, kpje });
     }
     if (!result.length) throw new Error('Excel 中没有填写发票号码的有效数据行');
     return result;
   }
 
+  async function clearFormFields() {
+    // 先清校验码/号码等，最后清空发票代码，避免增值税模式残留字段
+    for (const key of ['yzm', 'jym', 'kpje', 'fphm', 'fpdm']) {
+      const field = findFieldInput(key);
+      if (field) setInputElement(field, '');
+    }
+    await sleep(120);
+  }
+
   async function fillFormForRow(row) {
     await waitFor(() => findFieldInput('fphm'), 8000);
-    const fpdm = findFieldInput('fpdm');
-    if (fpdm) setInputElement(fpdm, '');
-    await setDateViaPicker(row.kprq);
-    setInputElement(findFieldInput('fphm'), row.fphm);
-    setInputElement(findFieldInput('kpje'), row.kpje);
+    await clearFormFields();
+
+    if (row.invoiceType === 'vat') {
+      const fpdmInput = findFieldInput('fpdm');
+      if (!fpdmInput) throw new Error('找不到发票代码输入框');
+      setInputElement(fpdmInput, row.fpdm);
+      const jymInput = await waitFor(() => findFieldInput('jym'), 5000, 100);
+      if (!jymInput) throw new Error('填写 12 位发票代码后未出现「校验码」输入框');
+      await setDateViaPicker(row.kprq);
+      setInputElement(findFieldInput('fphm'), row.fphm);
+      setInputElement(findFieldInput('jym'), row.jym);
+    } else {
+      const kpjeInput = await waitFor(() => findFieldInput('kpje'), 5000, 100);
+      if (!kpjeInput) throw new Error('未出现「价税合计」输入框（数电发票表单未就绪）');
+      await setDateViaPicker(row.kprq);
+      setInputElement(findFieldInput('fphm'), row.fphm);
+      setInputElement(findFieldInput('kpje'), row.kpje);
+    }
     const yzm = findFieldInput('yzm');
     if (yzm) setInputElement(yzm, '');
     await sleep(250);
   }
 
+  /** 校验码在输入时由官网实时校验；发现「校验码有误」返回提示文本，否则返回空串 */
+  async function waitCheckCodeError(task) {
+    if (!(task?.invoiceType === 'vat' || task?.jym)) return '';
+    await sleep(350);
+    const immediate = findCheckCodeError();
+    if (immediate) return immediate;
+    return (await waitFor(findCheckCodeError, 350, 50)) || '';
+  }
+
   async function verifyCurrentInvoice(task, total, currentIndex) {
+    // 增值税发票校验码错误时官网禁用「查验」按钮，直接判定不通过，不执行验证码识别
+    const checkCodeError = await waitCheckCodeError(task);
+    if (checkCodeError) {
+      setProgress(`(${currentIndex}/${total}) ${task.sourceRef} ${checkCodeError}，不通过，跳过验证码识别`);
+      return {
+        captcha: '',
+        attempts: 0,
+        status: '不通过',
+        resultText: checkCodeError,
+        screenshotPath: '',
+        error: ''
+      };
+    }
     let attempts = 0;
     let lastAnswer = '';
     while (true) {
@@ -976,6 +1103,7 @@
   function summarize(rows, total, abortReason) {
     const correct = rows.filter(r => r.status === '正确').length;
     const mismatch = rows.filter(r => r.status === '不一致').length;
+    const rejected = rows.filter(r => r.status === '不通过').length;
     const failed = rows.filter(r => r.status === '失败').length;
     const captchaAttempts = rows.reduce((sum, r) => sum + (Number(r.attempts) || 0), 0);
     return {
@@ -983,6 +1111,7 @@
       processed: rows.length,
       correct,
       mismatch,
+      rejected,
       failed,
       captchaAttempts,
       aborted: Boolean(abortReason),
@@ -1032,9 +1161,12 @@
       return rows.map((row, i) => ({
         source: 'Excel',
         sourceRef: `第${row.rowIndex}行`,
+        invoiceType: row.invoiceType,
+        fpdm: row.fpdm || '',
         fphm: row.fphm,
+        jym: row.jym || '',
         kprq: row.kprq,
-        kpje: row.kpje,
+        kpje: row.kpje || '',
         index: i + 1
       }));
     }
@@ -1071,11 +1203,19 @@
           if (task.source === 'PDF/OFD') {
             setProgress(`(${i + 1}/${total}) 调用官网「导入」解析 ${task.sourceRef} …`);
             const imported = await importPdfOrOfd(task.file);
+            task.invoiceType = imported.invoiceType;
+            task.fpdm = imported.fpdm;
             task.fphm = imported.fphm;
             task.kprq = imported.kprq;
             task.kpje = imported.kpje;
+            task.jym = imported.jym;
           } else {
-            setProgress(`(${i + 1}/${total}) 填写 ${task.sourceRef}：${task.fphm} / ${task.kprq} / ${task.kpje}`);
+            const typeLabel = task.invoiceType === 'vat' ? '增值税发票' : '数电发票';
+            const detail =
+              task.invoiceType === 'vat'
+                ? `${task.fpdm} / ${task.fphm} / 校验码${task.jym} / ${task.kprq}`
+                : `${task.fphm} / ${task.kprq} / ${task.kpje}`;
+            setProgress(`(${i + 1}/${total}) 填写 ${task.sourceRef}（${typeLabel}）：${detail}`);
             await fillFormForRow(task);
           }
           const result = await verifyCurrentInvoice(task, total, i + 1);
@@ -1085,7 +1225,10 @@
             index: i + 1,
             source: task.source,
             sourceRef: task.sourceRef,
+            invoiceType: task.invoiceType || '',
+            fpdm: task.fpdm || '',
             fphm: task.fphm || '',
+            jym: task.jym || '',
             kprq: task.kprq || '',
             kpje: task.kpje || '',
             captcha: result.captcha || '',
@@ -1111,7 +1254,10 @@
               index: i + 1,
               source: task.source,
               sourceRef: task.sourceRef,
+              invoiceType: task.invoiceType || '',
+              fpdm: task.fpdm || '',
               fphm: task.fphm || '',
+              jym: task.jym || '',
               kprq: task.kprq || '',
               kpje: task.kpje || '',
               captcha: '',
@@ -1131,7 +1277,10 @@
             index: i + 1,
             source: task.source,
             sourceRef: task.sourceRef,
+            invoiceType: task.invoiceType || '',
+            fpdm: task.fpdm || '',
             fphm: task.fphm || '',
+            jym: task.jym || '',
             kprq: task.kprq || '',
             kpje: task.kpje || '',
             captcha: '',
@@ -1174,7 +1323,7 @@
       const lines = [
         abortReason
           ? `已中止：${abortReason}`
-          : `批量查验完成：共 ${total} 条，正确 ${summary.correct}，不一致 ${summary.mismatch}，失败 ${summary.failed}`,
+          : `批量查验完成：共 ${total} 条，正确 ${summary.correct}，不一致 ${summary.mismatch}，不通过 ${summary.rejected ?? 0}，失败 ${summary.failed}`,
         `已处理 ${summary.processed}/${total}，验证码尝试 ${summary.captchaAttempts} 次`,
         reportPath ? `报告：${reportPath}` : ''
       ].filter(Boolean);

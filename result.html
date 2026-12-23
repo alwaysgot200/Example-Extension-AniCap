@@ -32,6 +32,7 @@
           <div class="summary-card total"><div class="summary-label">总任务</div><div class="summary-value" id="sumTotal">0</div></div>
           <div class="summary-card ok"><div class="summary-label">正确</div><div class="summary-value" id="sumCorrect">0</div></div>
           <div class="summary-card warn"><div class="summary-label">不一致</div><div class="summary-value" id="sumMismatch">0</div></div>
+          <div class="summary-card reject"><div class="summary-label">不通过</div><div class="summary-value" id="sumRejected">0</div></div>
           <div class="summary-card err"><div class="summary-label">失败</div><div class="summary-value" id="sumFailed">0</div></div>
         </section>
 
@@ -48,7 +49,9 @@
                 <tr>
                   <th>#</th>
                   <th>来源 / 文件</th>
+                  <th>发票代码</th>
                   <th>发票号码</th>
+                  <th>校验码（后6位）</th>
                   <th>开票日期</th>
                   <th>价税合计</th>
                   <th>验证日期时间</th>
